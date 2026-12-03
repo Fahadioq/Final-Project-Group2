@@ -34,7 +34,7 @@ GENERATORS = {
     "sd-1.5": "sd12",
     "stable-diffusion-v1-5": "sd12",
     "sdxl": "sdxl",
-    "juggernaut-xl": "sdxl",
+    "sdxl-juggernaut": "sdxl",
     "flux.1-dev": "flux1",
     "flux.1-schnell": "flux1",
     "gpt-image-1": "proprietary",

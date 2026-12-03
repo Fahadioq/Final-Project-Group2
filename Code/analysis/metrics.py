@@ -20,6 +20,7 @@ import yaml
 from sklearn.metrics import balanced_accuracy_score, f1_score, precision_recall_curve, roc_auc_score, roc_curve
 
 from common import paths, schemas
+from etl.census import load_index
 
 METRICS = ("f1", "auroc", "tpr_at_5fpr", "balanced_acc", "oracle_f1")
 FPR_TARGET = 0.05
@@ -93,11 +94,18 @@ def read_index(root: Path | str | None = None, pools=None,
     files = [f for pool in pools for f in sorted(paths.index_dir(pool, root).glob("*.parquet"))]
     if not files:
         raise FileNotFoundError(f"no index files under {base} for pools {pools}")
-    index = pd.concat([pq.read_table(f, columns=list(columns)).to_pandas() for f in files], ignore_index=True)
+    index = pd.concat([load_index(pool, list(columns), root=root)
+                       for pool in sorted({f.parent.name for f in files})], ignore_index=True)
     dup = index["row_id"].duplicated()
     if dup.any():
         raise ValueError(f"index has {int(dup.sum())} duplicate row_ids, e.g. {index.loc[dup, 'row_id'].iloc[0]}")
     return index
+
+
+def canonical_names(path: Path | str = paths.TAXONOMY_CSV) -> dict[str, str]:
+    """Raw model string -> canonical name from the taxonomy, e.g. stable-diffusion-v1-5 -> sd-1.5."""
+    tax = pd.read_csv(path, usecols=["model", "canonical"]).dropna()
+    return dict(zip(tax["model"].str.strip(), tax["canonical"].str.strip()))
 
 
 def attach_index(preds: pd.DataFrame, index: pd.DataFrame, group_map: dict | None = None) -> pd.DataFrame:
@@ -155,6 +163,43 @@ def score(y, p, tau: float) -> dict:
     }
 
 
+def score_resamples(y: np.ndarray, p: np.ndarray, tau: float, idx: np.ndarray) -> dict[str, np.ndarray]:
+    """score() for many resamples at once: idx [B, n] -> {metric: [B]}.
+
+    One sort per resample instead of five sklearn calls. Equal to score() to float precision, ties included
+    (tied scores form one ROC point, as in sklearn). Inputs are already checked; both classes are present.
+    """
+    Y, S = y[idx].astype(bool), p[idx]
+    n_res, n = Y.shape
+    pos = Y.sum(1).astype(float)
+    neg = n - pos
+    pred = S >= tau
+    tp = (pred & Y).sum(1)
+    fp = (pred & ~Y).sum(1)
+    den = tp + fp + pos                                         # 2TP + FP + FN
+    f1 = np.divide(2 * tp, den, out=np.zeros(n_res), where=den > 0)
+    bal = (tp / pos + (neg - fp) / neg) / 2
+
+    order = np.argsort(-S, axis=1, kind="stable")
+    s, ys = np.take_along_axis(S, order, 1), np.take_along_axis(Y, order, 1)
+    last = np.ones_like(ys)
+    last[:, :-1] = s[:, 1:] != s[:, :-1]                        # last row of each run of tied scores
+    end = np.where(last, np.arange(n), n)
+    end = np.minimum.accumulate(end[:, ::-1], axis=1)[:, ::-1]  # every row -> the end of its tie run
+    tps = np.take_along_axis(np.cumsum(ys, 1), end, 1)
+    fps = np.take_along_axis(np.cumsum(~ys, 1), end, 1)
+    tpr, fpr = tps / pos[:, None], fps / neg[:, None]
+    zero = np.zeros((n_res, 1))
+    tx, fx = np.hstack([zero, tpr]), np.hstack([zero, fpr])
+    return {
+        "f1": f1,
+        "auroc": (np.diff(fx, axis=1) * (tx[:, 1:] + tx[:, :-1]) / 2).sum(1),
+        "tpr_at_5fpr": np.where(fpr <= FPR_TARGET, tpr, 0.0).max(1),
+        "balanced_acc": bal,
+        "oracle_f1": np.maximum((2 * tps / (tps + fps + pos[:, None])).max(1), 0.0),
+    }
+
+
 def stratified_resample(y, rng) -> np.ndarray:
     """Bootstrap indices drawn with replacement within each class (class counts unchanged)."""
     y = np.asarray(y)
@@ -173,7 +218,9 @@ def bootstrap_ci(y, p, tau: float, n_boot: int = N_BOOT, seed: int = 0, level: f
     if not has_both_classes(y):
         return {m: (float("nan"), float("nan")) for m in METRICS}
     rng = np.random.default_rng(seed)
-    draws = pd.DataFrame([score(y[i], p[i], tau) for i in (stratified_resample(y, rng) for _ in range(int(n_boot)))])
+    idx = np.stack([stratified_resample(y, rng) for _ in range(int(n_boot))])
+    parts = [score_resamples(y, p, tau, idx[i:i + 100]) for i in range(0, len(idx), 100)]  # bounds memory
+    draws = {m: np.concatenate([d[m] for d in parts]) for m in METRICS}
     lo, hi = (1 - level) / 2 * 100, (1 + level) / 2 * 100
     return {m: (float(np.nanpercentile(draws[m], lo)), float(np.nanpercentile(draws[m], hi))) for m in METRICS}
 
@@ -273,9 +320,10 @@ def main() -> int:
     args = ap.parse_args()
 
     index = read_index(args.index_root)
+    group_map = canonical_names()
     for run_dir in map(Path, args.run):
         run = read_run(run_dir)
-        df = attach_index(run["preds"], index)
+        df = attach_index(run["preds"], index, group_map=group_map)
         out = run_dir / "analysis"
         out.mkdir(exist_ok=True)
         for by in ("generator", "lineage"):

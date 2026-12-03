@@ -67,6 +67,16 @@ def test_oracle_f1_at_least_fixed_f1():
             assert s["oracle_f1"] >= s["f1"] - 1e-12
 
 
+def test_score_resamples_matches_score():
+    y = np.r_[np.zeros(60, int), np.ones(40, int)]
+    p = np.round(RNG.random(100), 1)                    # coarse rounding: many tied scores
+    idx = np.stack([M.stratified_resample(y, RNG) for _ in range(20)])
+    fast = M.score_resamples(y, p, 0.5, idx)
+    for b, i in enumerate(idx):
+        slow = M.score(y[i], p[i], 0.5)
+        assert all(_close(fast[m][b], slow[m]) for m in M.METRICS), b
+
+
 def test_bootstrap_deterministic_and_stratified():
     y = np.r_[np.zeros(40, int), np.ones(25, int)]
     p = np.clip(y * 0.4 + RNG.random(65) * 0.6, 0, 1)
