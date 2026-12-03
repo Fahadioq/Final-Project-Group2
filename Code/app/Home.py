@@ -36,4 +36,4 @@ if run_dir is not None:
     c3.metric("View / crop", f"{card.get('view', '?')} / {card.get('eval_crop', '?')}")
     c4.metric("Checkpoint", "yes" if (run_dir / "model.pt").exists() else "no")
     auroc = metrics.get("dev_auroc")
-    st.caption(f"`{run_dir}` · dev AUROC " + (f"{auroc:.4f}" if isinstance(auroc, (int, float)) else "n/a"))
+    st.caption(f"`{run_dir}` - dev AUROC " + (f"{auroc:.4f}" if isinstance(auroc, (int, float)) else "n/a"))

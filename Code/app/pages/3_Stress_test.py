@@ -40,9 +40,9 @@ try:
 except ValueError:
     st.error(f"At factor {factor:.2f} the image is smaller than the 256 px view. Use a larger factor.")
     st.stop()
-if use_jpeg:
-    view = U.jpeg(view, quality)  # JPEG on the 256 view, before the crop (as in the robustness tests)
 stressed = views.center_crop(Image.fromarray(view), crop)
+if use_jpeg:
+    stressed = U.jpeg(stressed, quality)
 
 c1, c2 = st.columns(2)
 c1.image(baseline, caption="Model input, unchanged", width=crop)

@@ -21,14 +21,14 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 7 | `bash Code/scripts/stage_data.sh C R` | ready | Copy views from EBS to NVMe before training |
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py ...` | stub | Train (queued behind the shared GPU lock) |
 | 9 | `python Code/evaluate.py ...` | stub | Predictions and metrics for every evaluation set |
-| 10 | `Code/analysis/*` | stub | Metrics, metadata baseline, transfer matrix, figures |
-| 11 | `streamlit run Code/app/Home.py` | stub | The app |
+| 10 | `cd Code && python -m analysis.metrics --run <run_dir>` | partial | Per-generator and per-lineage metrics; metadata baseline, transfer matrix and figures pending |
+| 11 | `cd Code && streamlit run app/Home.py` | partial | Streamlit app skeleton; live inference pending |
 
 ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the file before resuming);
 resume by re-running the same command; check progress with `tail -f ~/of_data/logs/etl_core_train_pass*.log`;
 `--dry-run` prints the current per-bucket thresholds.
 
-Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl`.
+Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl && ~/dl-venv/bin/python -m tests.test_analysis && ~/dl-venv/bin/python -m tests.test_app`.
 
 ## Layout and ownership
 
@@ -41,7 +41,7 @@ Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl`.
 | `scripts/` | Data | `mount_nvme.sh`, `run_etl.sh`, `stage_data.sh`, `gpu_run.sh` |
 | `data/`, `models/`, `train.py`, `evaluate.py`, `inference.py` | Modeling | loader, GPU augmentation, backbones, two-head model, training, evaluation, inference API |
 | `analysis/`, `app/` | Analysis & App | metrics, shortcut baseline, transfer matrix, figures, mock runs, Streamlit app |
-| `tests/` | each role, its own files | `test_etl.py` |
+| `tests/` | each role, its own files | `test_etl.py`, `test_analysis.py`, `test_app.py` |
 
 ## Data on disk
 
