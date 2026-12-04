@@ -3,8 +3,11 @@
     # real data (on the group instance, through the shared GPU lock)
     bash Code/scripts/gpu_run.sh python Code/train.py --split ~/of_data/splits/E0/main.parquet --run-id E0_resnet50_s0
 
-    # pipeline check on the synthetic store (no split files needed)
+    # pipeline check on the synthetic store (no split files needed); written to ~/of_data/mock/runs/MOCK-...
     python Code/train.py --standin --set epochs=2
+
+    # train again into a run directory that already exists (deletes its old files first)
+    python Code/train.py --split ... --run-id E0_resnet50_s0 --overwrite
 
     # change any setting from configs/train_base.yaml
     python Code/train.py --split ... --set backbone=convnext_tiny --set seed=1 --set two_heads=false
@@ -15,6 +18,14 @@ tau is then fixed on the dev predictions of that epoch and saved in the model ca
 
 Output: <out>/<run_id>/ with config.yaml, metrics.json, preds.parquet (dev set), model.pt, model_card.json.
 Test sets are scored afterwards by evaluate.py.
+
+A run directory belongs to one trained model. Training refuses a directory that already holds run files, because
+evaluate.py adds test-set rows to preds.parquet: training into it again would leave the old model's test predictions
+next to the new model's dev predictions. --overwrite deletes the old run files first.
+
+Synthetic runs (--standin) are marked so they are never mistaken for real results, the same way as the mock runs in
+analysis/make_mock_run.py: the run id starts with "MOCK-", model_card.json and metrics.json carry "mock": true, and
+they go under ~/of_data/mock/runs by default.
 
 Training recipe: AdamW with two learning rates (backbone 1e-4, heads 1e-3), weight decay 0.05,
 one epoch of linear warm-up then cosine decay, bf16 autocast on the GPU, channels-last memory layout.
@@ -34,7 +45,7 @@ import numpy as np
 import torch
 import yaml
 
-from common import paths
+from common import paths, schemas
 from data.gpu_aug import IMAGENET_MEAN, IMAGENET_STD, GpuAugment
 from data.memmap_dataset import ViewDataset, make_loader
 from data.standin import make_standin_store
@@ -44,6 +55,8 @@ from models.runs import (auroc, predict, preds_table, save_checkpoint, write_jso
                          append_preds)
 
 DEFAULT_CONFIG = paths.CONFIG_DIR / "train_base.yaml"
+MOCK_PREFIX = "MOCK-"                              # same marker as analysis/make_mock_run.py
+MOCK_RUNS_DIR = paths.OF_DATA / "mock" / "runs"
 
 
 def load_config(path: Path, overrides: list[str]) -> dict:
@@ -95,12 +108,27 @@ def git_commit() -> str | None:
         return None
 
 
+def prepare_run_dir(run_dir: Path, overwrite: bool = False) -> None:
+    """Create the run directory, refusing one that already holds a run unless overwrite is set.
+
+    Only the run files listed in common.schemas.RUN_FILES are deleted, never anything else in the folder.
+    """
+    existing = [run_dir / name for name in schemas.RUN_FILES if (run_dir / name).exists()]
+    if existing and not overwrite:
+        raise FileExistsError(f"{run_dir} already holds a run ({', '.join(p.name for p in existing)}). "
+                              f"Choose another --run-id, or pass --overwrite to replace it.")
+    for path in existing:
+        path.unlink()
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+
 def train(cfg: dict, split_path: Path, run_dir: Path, data_root: Path | None = None,
-          views_root: Path | None = None, max_steps: int | None = None) -> dict:
+          views_root: Path | None = None, max_steps: int | None = None, overwrite: bool = False,
+          mock: bool = False) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = device.type == "cuda"
     seed_everything(cfg["seed"])
-    run_dir.mkdir(parents=True, exist_ok=True)
+    prepare_run_dir(run_dir, overwrite)
     (run_dir / "config.yaml").write_text(yaml.safe_dump({**cfg, "split": str(split_path)}, sort_keys=False))
 
     # ---- data -----------------------------------------------------------------------------------------------
@@ -181,10 +209,10 @@ def train(cfg: dict, split_path: Path, run_dir: Path, data_root: Path | None = N
     tau = youden_threshold(best["dev"]["label"], best["dev"]["p_fake"])
     append_preds(run_dir, preds_table(dev_ds, best["dev"], "dev", classes))
     card = {"run_id": run_dir.name, "backbone": cfg["backbone"], "classes": classes, "tau": tau,
-            "view": cfg["view"], "eval_crop": aug.crop}
+            "view": cfg["view"], "eval_crop": aug.crop, "mock": mock}
     write_json(run_dir / "model_card.json", card)
     metrics = {
-        "run_id": run_dir.name, "best_epoch": best["epoch"], "dev_auroc": best["dev_auroc"], "tau": tau,
+        "run_id": run_dir.name, "mock": mock, "best_epoch": best["epoch"], "dev_auroc": best["dev_auroc"], "tau": tau,
         "n_train": len(train_ds), "n_dev": len(dev_ds), "history": history,
         "gpu": torch.cuda.get_device_name() if device.type == "cuda" else None,
         "git_commit": git_commit(), "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -203,7 +231,9 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--standin", action="store_true", help="train on a synthetic store (pipeline check only)")
     ap.add_argument("--standin-rows", type=int, default=600, help="rows per synthetic shard (6 shards)")
     ap.add_argument("--run-id", help="name of the run directory (default: built from the settings and time)")
-    ap.add_argument("--out", default=str(paths.RUNS_DIR), help="parent folder for run directories")
+    ap.add_argument("--out", help="parent folder for run directories (default: ~/of_data/runs, "
+                                  "or ~/of_data/mock/runs with --standin)")
+    ap.add_argument("--overwrite", action="store_true", help="replace the run files in an existing run directory")
     ap.add_argument("--max-steps", type=int, help="stop after this many optimizer steps (quick checks)")
     args = ap.parse_args(argv)
 
@@ -211,14 +241,18 @@ def main(argv: list[str] | None = None) -> int:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_id = args.run_id or f"{'standin' if args.standin else Path(args.split).parent.name}_{cfg['backbone']}" \
                             f"_s{cfg['seed']}_{stamp}"
-    run_dir = Path(args.out).expanduser() / run_id
+    if args.standin and not run_id.startswith(MOCK_PREFIX):
+        run_id = MOCK_PREFIX + run_id
+    out = Path(args.out) if args.out else (MOCK_RUNS_DIR if args.standin else paths.RUNS_DIR)
+    run_dir = out.expanduser() / run_id
 
     if args.standin:
         with tempfile.TemporaryDirectory() as tmp:
             split = make_standin_store(tmp, n_shards=6, rows_per_shard=args.standin_rows, seed=cfg["seed"])
-            train(cfg, split, run_dir, data_root=Path(tmp), views_root=Path(tmp), max_steps=args.max_steps)
+            train(cfg, split, run_dir, data_root=Path(tmp), views_root=Path(tmp), max_steps=args.max_steps,
+                  overwrite=args.overwrite, mock=True)
     else:
-        train(cfg, Path(args.split).expanduser(), run_dir, max_steps=args.max_steps)
+        train(cfg, Path(args.split).expanduser(), run_dir, max_steps=args.max_steps, overwrite=args.overwrite)
     return 0
 
 

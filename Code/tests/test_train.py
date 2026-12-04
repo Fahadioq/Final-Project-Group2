@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 
@@ -18,8 +19,8 @@ from common import schemas
 from data.gpu_aug import GpuAugment
 from data.memmap_dataset import ViewDataset, make_loader
 from data.standin import make_standin_store
-from models.runs import auroc, load_run, predict, youden_threshold
-from train import DEFAULT_CONFIG, load_config, lr_schedule, train
+from models.runs import append_preds, auroc, load_run, predict, youden_threshold
+from train import DEFAULT_CONFIG, MOCK_PREFIX, load_config, lr_schedule, main, train
 
 
 def test_auroc_known_values():
@@ -97,7 +98,44 @@ def test_binary_only_run():
         assert card["classes"] == [] and preds["attr_probs"].map(len).eq(0).all()
 
 
-def main() -> int:
+def test_rerun_into_same_directory():
+    """A second training run into the same directory must not keep the first model's test predictions."""
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        split, run_dir, _ = _tiny_run(tmp, two_heads=True)
+        old = pq.read_table(run_dir / "preds.parquet")
+        test_rows = old.set_column(old.schema.get_field_index("set"), "set", pa.array(["core_test"] * old.num_rows))
+        append_preds(run_dir, test_rows)                      # as evaluate.py would add them
+        cfg = load_config(DEFAULT_CONFIG, ["backbone=resnet18", "pretrained=false", "epochs=1", "batch_size=8",
+                                           "eval_batch_size=16", "workers=0"])
+        store = tmp / "store"
+        try:
+            train(cfg, split, run_dir, data_root=store, views_root=store, max_steps=1)
+        except FileExistsError as e:
+            assert "--overwrite" in str(e)
+        else:
+            raise AssertionError("training into an existing run directory must be refused")
+        assert set(pq.read_table(run_dir / "preds.parquet").column("set").to_pylist()) == {"dev", "core_test"}
+
+        (run_dir / "notes.txt").write_text("not a run file")
+        train(cfg, split, run_dir, data_root=store, views_root=store, max_steps=1, overwrite=True)
+        assert set(pq.read_table(run_dir / "preds.parquet").column("set").to_pylist()) == {"dev"}
+        assert (run_dir / "notes.txt").exists()              # only run files are deleted
+
+
+def test_standin_runs_are_marked_mock():
+    with tempfile.TemporaryDirectory() as t:
+        out = Path(t)
+        args = ["--standin", "--standin-rows", "20", "--out", str(out), "--max-steps", "1",
+                "--set", "backbone=resnet18", "--set", "pretrained=false", "--set", "epochs=1",
+                "--set", "batch_size=8", "--set", "eval_batch_size=16", "--set", "workers=0"]
+        main(args + ["--run-id", "check"])
+        run_dir = out / f"{MOCK_PREFIX}check"                 # the prefix is added even to a chosen run id
+        assert json.loads((run_dir / "model_card.json").read_text())["mock"] is True
+        assert json.loads((run_dir / "metrics.json").read_text())["mock"] is True
+
+
+def run_tests() -> int:
     tests = [(name, fn) for name, fn in globals().items() if name.startswith("test_")]
     for name, fn in tests:
         fn()
@@ -107,4 +145,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_tests())
