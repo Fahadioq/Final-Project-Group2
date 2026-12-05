@@ -157,6 +157,13 @@ def test_process_shard_end_to_end():
         assert not list(Path(tmp).rglob("*.tmp*"))
         del c, r, n
 
+        # load_index reads an index under any root, with lineage from the current taxonomy CSV
+        from etl.census import load_index
+        li = load_index("test_pool", ["row_id", "label", "model", "lineage"], root=tmp)
+        assert len(li) == 7
+        assert dict(zip(li["model"], li["lineage"])) == {"laion": "real", "pexels": "real", "sd-1.5": "sd12",
+                                                         "flux.1-dev": "flux1"}
+
         # resume check: complete outputs pass; a truncated array or a missing index fails
         from etl.stream import outputs_ok
         import etl.stream as stream_mod
