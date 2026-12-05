@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -183,3 +184,101 @@ def check_metrics_table(df: pd.DataFrame, name: str) -> tuple[pd.DataFrame | Non
     df["small"] = truthy(df["small"])
     df["set"], df["group"] = df["set"].astype(str), df["group"].astype(str)
     return df, None
+
+
+# Shortcut lens: E3.1 metadata-only classifier and the CNN comparison
+
+def check_probability(value, name: str) -> float:
+    """A finite number in [0, 1], or ValueError."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} is not a number: {value!r}")
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} is not a number: {value!r}") from None
+    if not (math.isfinite(v) and 0.0 <= v <= 1.0):
+        raise ValueError(f"{name} must be a finite number in [0, 1], got {v}")
+    return v
+
+
+def metadata_model_dir() -> Path:
+    """<OF_DATA>/shortcut/metadata_hgb, where analysis.shortcut_baseline saves the classifier."""
+    return Path(os.environ.get("OF_DATA", paths.OF_DATA)).expanduser() / "shortcut" / "metadata_hgb"
+
+
+@st.cache_resource(show_spinner=False)
+def _load_metadata_cached(model_dir: str, meta_mtime: float, model_mtime: float):
+    """Loaded once per (folder, file times): retraining replaces the cached model."""
+    from analysis import shortcut_baseline as SB
+    return SB.load_model(model_dir)
+
+
+def load_metadata_model(model_dir: Path | None = None) -> tuple:
+    """(model, meta, None) or (None, meta or None, reason). Never raises.
+
+    The model is unpickled only with the exact scikit-learn version it was trained with.
+    """
+    import sklearn
+
+    d = Path(model_dir or metadata_model_dir())
+    meta_path, model_path = d / "meta.json", d / "model.joblib"
+    if not (meta_path.is_file() and model_path.is_file()):
+        return None, None, f"Metadata classifier not found in {d}. Train it with step 10a of Code/README.md."
+    try:
+        meta = json.loads(meta_path.read_text())
+    except (OSError, ValueError) as e:
+        return None, None, f"Could not read {meta_path}: {e}"
+    trained = meta.get("sklearn")
+    if trained != sklearn.__version__:
+        return None, meta, (f"The metadata classifier was trained with scikit-learn {trained}; this environment has "
+                            f"{sklearn.__version__}. Run the app where they match (the AWS remote, through an SSH "
+                            "tunnel; see Code/README.md).")
+    try:
+        check_probability(meta.get("tau"), "saved tau")
+        model, meta = _load_metadata_cached(str(d), meta_path.stat().st_mtime, model_path.stat().st_mtime)
+    except Exception as e:  # noqa: BLE001 -- any loading problem is shown on the page, not raised
+        return None, meta, f"Could not load the metadata classifier: {e}"
+    return model, meta, None
+
+
+def metadata_verdict(model, meta: dict, data: bytes) -> tuple:
+    """(result, None) or (None, reason) for the ORIGINAL file bytes (headers only, no pixels)."""
+    from analysis import shortcut_baseline as SB
+
+    try:
+        X = SB.features_from_bytes(data).to_numpy()
+        p = check_probability(SB.p_fake(model, X)[0], "metadata p_fake")
+        tau = check_probability(meta["tau"], "saved tau")
+    except Exception as e:  # noqa: BLE001
+        return None, f"Metadata prediction failed: {e}"
+    return {"p_fake": p, "tau": tau, "is_fake": p >= tau}, None
+
+
+@st.cache_resource(show_spinner=False)
+def _load_detector_cached(run_dir: str, card_mtime: float, ckpt_mtime: float):
+    import inference
+    return inference.load(run_dir)
+
+
+def cnn_verdict(run_dir: Path | None, data: bytes) -> tuple:
+    """(result, None) from Code/inference.py, or (None, reason). Never invents a prediction."""
+    if run_dir is None:
+        return None, "No run selected, so there is no CNN verdict to compare."
+    run_dir = Path(run_dir)
+    if not (run_dir / "model.pt").exists():
+        return None, "This run has no checkpoint (model.pt), so there is no CNN verdict to compare."
+    try:
+        import inference
+    except Exception as e:  # noqa: BLE001 -- e.g. torch missing
+        return None, f"CNN verdict unavailable: Code/inference.py could not be imported ({e})."
+    if not hasattr(inference, "load"):
+        return None, "CNN verdict pending: the inference API (Code/inference.py) is not merged yet."
+    try:
+        detector = _load_detector_cached(str(run_dir), (run_dir / "model_card.json").stat().st_mtime,
+                                         (run_dir / "model.pt").stat().st_mtime)
+        r = detector.predict(views.load_rgb(data))
+        p = check_probability(r["p_fake"], "CNN p_fake")
+        tau = check_probability(r["tau"], "CNN tau")
+    except Exception as e:  # noqa: BLE001
+        return None, f"CNN prediction failed: {e}"
+    return {"p_fake": p, "tau": tau, "is_fake": p >= tau, "run_id": r.get("run_id", run_dir.name)}, None

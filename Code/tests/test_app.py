@@ -12,16 +12,19 @@ import json
 import os
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
+import sklearn
 import yaml
 from PIL import Image
 from streamlit.testing.v1 import AppTest
 
+from analysis import shortcut_baseline as SB
 from common import paths, schemas
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -230,6 +233,146 @@ def test_repository_results_rejects_mock():
         real.to_csv(results / "per_generator.csv", index=False)
         at = _results_source(runs, results)
         assert not at.error and len(at.dataframe) == 1
+
+
+# Shortcut lens: E3.1 metadata verdict and CNN comparison
+
+def _jpeg(w: int, h: int) -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(RNG.integers(0, 256, (h, w, 3), dtype=np.uint8)).save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def _write_metadata_model(root: Path, *, sklearn_version: str | None = None, tau: float = 0.5,
+                          garbage: bool = False) -> Path:
+    """A tiny classifier for app tests only (plain fit, not the E3.1 method), saved like E3.1 and marked mock."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(200, len(SB.FEATURES))).astype(np.float32)
+    model = HistGradientBoostingClassifier(max_iter=10, random_state=0).fit(X, (X[:, 1] > 0).astype(int))
+    meta = {"features": SB.FEATURES, "categories": SB.CATEGORIES, "tau": tau, "n_train": 200,
+            "train_pool": "synthetic", "sklearn": sklearn_version or sklearn.__version__, "mock": True}
+    d = SB.save_model(model, meta, root / "shortcut" / "metadata_hgb")
+    if garbage:
+        (d / "model.joblib").write_bytes(b"not a pickle")
+    return d
+
+
+class _FixedModel:
+    """Stand-in metadata model that returns a fixed probability or raises."""
+    def __init__(self, out):
+        self.out = out
+
+    def predict_proba(self, X):
+        if isinstance(self.out, Exception):
+            raise self.out
+        return np.array([[1 - self.out, self.out]])
+
+
+def _stub_inference(p_fake: float, tau: float = 0.5) -> types.ModuleType:
+    """Stand-in for Muhannad's Code/inference.py contract, used only inside tests."""
+    class Detector:
+        def predict(self, image):
+            return {"p_fake": p_fake, "tau": tau, "is_fake": p_fake >= tau, "run_id": "MOCK-fixture-s0"}
+
+    mod = types.ModuleType("inference")
+    mod.load = lambda run_dir, device=None: Detector()
+    return mod
+
+
+def _with_inference(mod, fn):
+    old = sys.modules.get("inference")
+    sys.modules["inference"] = mod
+    try:
+        return fn()
+    finally:
+        if old is None:
+            sys.modules.pop("inference", None)
+        else:
+            sys.modules["inference"] = old
+
+
+def test_check_probability():
+    assert U.check_probability(0, "x") == 0.0 and U.check_probability("1", "x") == 1.0
+    for bad in (float("nan"), float("inf"), -0.1, 1.5, "abc", None, True):
+        try:
+            U.check_probability(bad, "x")
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+
+
+def test_metadata_model_loading_errors():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        model, _, err = U.load_metadata_model(root / "nothing")
+        assert model is None and "not found" in err
+        d = _write_metadata_model(root / "a", sklearn_version="0.0.0-other", garbage=True)
+        model, _, err = U.load_metadata_model(d)                 # garbage file: proves it is never unpickled
+        assert model is None and "0.0.0-other" in err and sklearn.__version__ in err
+        model, _, err = U.load_metadata_model(_write_metadata_model(root / "b", tau=1.5))
+        assert model is None and "tau" in err
+        model, _, err = U.load_metadata_model(_write_metadata_model(root / "c", garbage=True))
+        assert model is None and "Could not load" in err
+
+
+def test_metadata_verdict_uses_file_bytes():
+    with tempfile.TemporaryDirectory() as tmp:
+        model, meta, err = U.load_metadata_model(_write_metadata_model(Path(tmp)))
+        assert err is None
+        for data in (_png(600, 400), _jpeg(640, 480)):
+            r, err = U.metadata_verdict(model, meta, data)
+            assert err is None and 0 <= r["p_fake"] <= 1 and r["is_fake"] == (r["p_fake"] >= r["tau"])
+        assert "failed" in U.metadata_verdict(model, meta, b"not an image")[1]
+
+
+def test_metadata_prediction_errors():
+    for out in (1.7, float("nan"), RuntimeError("boom")):
+        r, err = U.metadata_verdict(_FixedModel(out), {"tau": 0.5}, _png(600, 400))
+        assert r is None and "Metadata prediction failed" in err
+    r, err = U.metadata_verdict(_FixedModel(0.2), {"tau": float("inf")}, _png(600, 400))
+    assert r is None and "tau" in err
+
+
+def test_cnn_verdict_reasons_and_validation():
+    with tempfile.TemporaryDirectory() as tmp:
+        run = _write_fixture(Path(tmp)) / "MOCK-fixture-s0"
+        assert "No run" in U.cnn_verdict(None, b"")[1]
+        assert "checkpoint" in U.cnn_verdict(run, _png(600, 400))[1]
+        (run / "model.pt").write_bytes(b"placeholder")
+        assert "not merged" in U.cnn_verdict(run, _png(600, 400))[1]      # Code/inference.py is still a placeholder
+        r, err = _with_inference(_stub_inference(float("nan")), lambda: U.cnn_verdict(run, _png(600, 400)))
+        assert r is None and "CNN prediction failed" in err
+
+
+def test_shortcut_page_metadata_verdict():
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _write_fixture(Path(tmp))
+        _write_metadata_model(Path(tmp))
+        at = _app("shortcut", runs, image_bytes=_png(600, 400))
+        values = {m.label: m.value for m in at.metric}
+        assert values["Metadata verdict"] in ("Real", "Fake") and "Saved threshold tau" in values
+        assert "MOCK classifier" in _texts(at.caption)
+        assert "checkpoint" in _texts(at.info)                            # no CNN verdict, none invented
+
+
+def test_shortcut_page_without_model():
+    with tempfile.TemporaryDirectory() as tmp:
+        at = _app("shortcut", _write_fixture(Path(tmp)), image_bytes=_png(600, 400))
+        assert "not found" in _texts(at.warning) and not at.metric
+
+
+def test_shortcut_page_cnn_comparison():
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _write_fixture(Path(tmp))
+        _write_metadata_model(Path(tmp))
+        (runs / "MOCK-fixture-s0" / "model.pt").write_bytes(b"placeholder")
+        at = _with_inference(_stub_inference(0.9), lambda: _app("shortcut", runs, image_bytes=_png(600, 400)))
+        table = next(d.value for d in at.dataframe if "Model" in d.value.columns)
+        assert list(table["Model"]) == ["Metadata only", "CNN"]
+        assert table["Source"].str.contains("MOCK").all()                 # mock CNN and mock classifier are labelled
+        assert "agree" in _texts(at.markdown)
 
 
 if __name__ == "__main__":

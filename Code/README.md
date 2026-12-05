@@ -23,7 +23,9 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 9 | `python Code/evaluate.py ...` | stub | Predictions and metrics for every evaluation set |
 | 10 | `cd Code && python -m analysis.metrics --run <run_dir>` | partial | Per-generator and per-lineage metrics; transfer matrix and figures pending (metadata baseline: step 10a) |
 | 10a | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.shortcut_baseline` | ready (needs evaluation pools) | E3.1 metadata-only baseline (CPU; needs the remote's scikit-learn 1.9.0): `results/metadata_*.csv`, classifier in `~/of_data/shortcut/metadata_hgb/`; missing evaluation pools are reported as incomplete |
-| 11 | `cd Code && streamlit run app/Home.py` | partial | Streamlit app skeleton; live inference pending |
+| 11 | `cd Code && streamlit run app/Home.py` | partial | Streamlit app. Shortcut lens shows the E3.1 metadata-only verdict (needs `~/of_data/shortcut/metadata_hgb/` and the scikit-learn version it was trained with, 1.9.0 on the remote); the CNN comparison appears once `inference.py` is merged and the run has a checkpoint |
+
+App on the remote (same scikit-learn as the saved classifier): `cd Code && ~/dl-venv/bin/python -m streamlit run app/Home.py --server.port 8501`, then on the Mac `ssh -L 8501:localhost:8501 <remote>` and open http://localhost:8501. Each member uses their own port (8501/8502/8503).
 
 ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the file before resuming);
 resume by re-running the same command; check progress with `tail -f ~/of_data/logs/etl_core_train_pass*.log`;
