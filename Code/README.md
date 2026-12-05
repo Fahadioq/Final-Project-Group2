@@ -21,7 +21,8 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 7 | `bash Code/scripts/stage_data.sh C R` | ready | Copy views from EBS to NVMe before training |
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py --split <split.parquet> --run-id <name>` | ready | Train (queued behind the shared GPU lock); settings in `configs/train_base.yaml`, override with `--set key=value`; `--standin` checks the pipeline on synthetic data |
 | 9 | `python Code/evaluate.py ...` | stub | Predictions and metrics for every evaluation set |
-| 10 | `cd Code && python -m analysis.metrics --run <run_dir>` | partial | Per-generator and per-lineage metrics; metadata baseline, transfer matrix and figures pending |
+| 10 | `cd Code && python -m analysis.metrics --run <run_dir>` | partial | Per-generator and per-lineage metrics; transfer matrix and figures pending (metadata baseline: step 10a) |
+| 10a | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.shortcut_baseline` | ready (needs evaluation pools) | E3.1 metadata-only baseline (CPU; needs the remote's scikit-learn 1.9.0): `results/metadata_*.csv`, classifier in `~/of_data/shortcut/metadata_hgb/`; missing evaluation pools are reported as incomplete |
 | 11 | `streamlit run Code/app/Home.py` | stub | The app |
 
 ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the file before resuming);
@@ -29,6 +30,9 @@ resume by re-running the same command; check progress with `tail -f ~/of_data/lo
 `--dry-run` prints the current per-bucket thresholds.
 
 Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), and `python -m tests.test_train` (training and run directories), and `python -m tests.test_analysis` (Analysis).
+
+E3.1 tests (synthetic fixtures): `cd Code && python -m tests.test_shortcut_baseline`. Tests that fit the classifier need scikit-learn with `fit(X_val, y_val)` and print SKIPPED otherwise; run the full suite with `~/dl-venv/bin/python` on the remote before review.
+
 Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) or `--split <split.parquet>` (real views).
 
 ## Layout and ownership
