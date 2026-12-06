@@ -28,7 +28,7 @@ ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the 
 resume by re-running the same command; check progress with `tail -f ~/of_data/logs/etl_core_train_pass*.log`;
 `--dry-run` prints the current per-bucket thresholds.
 
-Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), and `python -m tests.test_train` (training and run directories), and `python -m tests.test_analysis` (Analysis).
+Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), and `python -m tests.test_analysis` (Analysis).
 Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) or `--split <split.parquet>` (real views).
 
 ## Layout and ownership
