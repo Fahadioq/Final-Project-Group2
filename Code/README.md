@@ -21,6 +21,7 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 7 | `bash Code/scripts/stage_data.sh C R` | ready | Copy views from EBS to NVMe before training |
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py --split <split.parquet> --run-id <name>` | ready | Train (queued behind the shared GPU lock); settings in `configs/train_base.yaml`, override with `--set key=value`; `--standin` checks the pipeline on synthetic data |
 | 9 | `python Code/evaluate.py --run <run_dir> --split <split.parquet>` | ready | Scores every `test:<set>` role into the run's `preds.parquet`; `--jpeg Q ...` adds `<set>@jpeg<Q>` (E4), `--jpeg-fakes Q ...` adds `<set>@fakejpeg<Q>` (E3 format flip) |
+| 9b | `PYTHON=~/dl-venv/bin/python bash Code/scripts/run_experiments.sh` (inside tmux) | ready | Every run in one queue: smoke test, baseline, single-family, leave-one-out, then JPEG robustness and format flip on the baseline; finished runs are skipped on re-run; progress in `~/of_data/logs/runs/queue.log` |
 | 10 | `Code/analysis/*` | stub | Metrics, metadata baseline, transfer matrix, figures |
 | 10b | `python Code/inference.py --run <run_dir> <image> ...` | ready | Score image files with a trained run; the app uses `inference.load(run_dir).predict(pil_image)` |
 | 11 | `streamlit run Code/app/Home.py` | stub | The app |
@@ -40,7 +41,7 @@ Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) o
 | `etl/` | Data | `stream.py` (pass driver), `shard.py` (per-shard worker), `selection.py` (hash-threshold sampler), `views.py` (C/N/R recipes), `header_feats.py`, `census.py`, `contact_sheet.py`, `make_splits.py` |
 | `taxonomy/` | Data | `generator_taxonomy.csv`: model string -> canonical name, lineage, denoiser, autoencoder (draft; verify) |
 | `configs/` | each role, its own files | `etl_core_train.yaml` (caps, view recipe, runtime) |
-| `scripts/` | Data | `mount_nvme.sh`, `run_etl.sh`, `stage_data.sh`, `gpu_run.sh` |
+| `scripts/` | Data (Modeling: `run_experiments.sh`) | `mount_nvme.sh`, `run_etl.sh`, `stage_data.sh`, `gpu_run.sh`, `run_experiments.sh` |
 | `data/`, `models/`, `train.py`, `evaluate.py`, `inference.py` | Modeling | loader (`memmap_dataset.py`), GPU augmentation (`gpu_aug.py`), synthetic stand-in store for testing (`standin.py`), backbones, two-head model (`models/`), training (`train.py`, `configs/train_base.yaml`), run directories and shared prediction code (`models/runs.py`), evaluation, inference API |
 | `analysis/`, `app/` | Analysis & App | metrics, shortcut baseline, transfer matrix, figures, mock runs, Streamlit app |
 | `tests/` | each role, its own files | `test_etl.py`, `test_data.py`, `test_models.py`, `test_train.py`, `test_evaluate.py`, `test_inference.py` |
