@@ -15,6 +15,15 @@ Shards are i.i.d. random samples of core/train, so this is an unbiased stratifie
 thresholds used for every shard are recorded in the manifest and every row's `p_keep` and `hash_u`
 are stored in the index, so the selection is fully auditable. Any overshoot is trimmed by hash rank
 at the census gate.
+
+Evaluation pools use fixed thresholds instead (`static_thresholds`): their files are few and some are
+grouped by generator, so the adaptive rule above, which assumes i.i.d. shards, does not apply. The exact
+row count of every bucket comes from a metadata-only prescan, and
+
+    p        = min(1, headroom * target / (rows * eligibility rate))
+
+with the eligibility rate taken from the core/train census where the bucket exists there (1 otherwise).
+`allocate` turns per-bucket counts into targets for both cases and for trimming in etl.make_splits.
 """
 from __future__ import annotations
 
@@ -75,7 +84,7 @@ def waterfill(avail: dict[str, float], total_cap: float, item_cap: float) -> dic
 
 @dataclass
 class Targets:
-    lineage_cap: float
+    lineage_cap: float | None      # None: no lineage cap, every model string is capped at string_cap
     string_cap: float
     real_caps: dict
     real_default_cap: float
@@ -85,6 +94,46 @@ class Targets:
     @classmethod
     def from_cfg(cls, d: dict) -> "Targets":
         return cls(**d)
+
+
+def allocate(est: dict[str, float], lineage: dict[str, str], t: Targets) -> dict[str, float]:
+    """Target count per bucket, given the expected (or actual) eligible count per bucket.
+
+    Reals are capped per source, unmapped and excluded strings per string. A model lineage is water-filled up
+    to lineage_cap across its strings, each at most max(string_cap, lineage_cap / n_strings); with
+    lineage_cap None, each string is simply capped at string_cap.
+    """
+    by_lineage: dict[str, dict[str, float]] = collections.defaultdict(dict)
+    for b, v in est.items():
+        by_lineage[lineage.get(b, UNMAPPED)][b] = v
+    tgt: dict[str, float] = {}
+    for lin, items in by_lineage.items():
+        if lin == REAL:
+            for b, v in items.items():
+                cap = t.real_caps.get(b.split(":", 1)[1], t.real_default_cap)
+                tgt[b] = min(v, cap)
+        elif lin == UNMAPPED:
+            tgt.update({b: min(v, t.unmapped_cap) for b, v in items.items()})
+        elif lin == EXCLUDE:
+            tgt.update({b: min(v, t.exclude_cap) for b, v in items.items()})
+        elif t.lineage_cap is None:
+            tgt.update({b: min(v, t.string_cap) for b, v in items.items()})
+        else:
+            item_cap = max(t.string_cap, t.lineage_cap / len(items))
+            tgt.update(waterfill(items, t.lineage_cap, item_cap))
+    return tgt
+
+
+def static_thresholds(rows: dict[str, int], lineage: dict[str, str], t: Targets,
+                      elig_rate: dict[str, float] | None = None, headroom: float = 1.0) -> dict[str, float]:
+    """Fixed keep probability per bucket from exact row counts (evaluation pools)."""
+    elig_rate = elig_rate or {}
+    est = {b: n * elig_rate.get(b, 1.0) for b, n in rows.items()}
+    tgt = allocate(est, lineage, t)
+    th = {DEFAULT_KEY: 1.0}          # a bucket the prescan did not see is kept (cannot happen with a full prescan)
+    for b, e in est.items():
+        th[b] = 1.0 if e <= 0 else min(1.0, headroom * tgt[b] / e)
+    return th
 
 
 class Selector:
@@ -105,23 +154,7 @@ class Selector:
     def targets(self, horizon: float) -> tuple[dict[str, float], dict[str, float]]:
         rate = {b: self.eligible[b] / self.shards_done for b in self.lineage}
         est = {b: r * horizon for b, r in rate.items()}
-        by_lineage: dict[str, dict[str, float]] = collections.defaultdict(dict)
-        for b, lin in self.lineage.items():
-            by_lineage[lin][b] = est[b]
-        tgt: dict[str, float] = {}
-        for lin, items in by_lineage.items():
-            if lin == REAL:
-                for b, v in items.items():
-                    cap = self.t.real_caps.get(b.split(":", 1)[1], self.t.real_default_cap)
-                    tgt[b] = min(v, cap)
-            elif lin == UNMAPPED:
-                tgt.update({b: min(v, self.t.unmapped_cap) for b, v in items.items()})
-            elif lin == EXCLUDE:
-                tgt.update({b: min(v, self.t.exclude_cap) for b, v in items.items()})
-            else:
-                item_cap = max(self.t.string_cap, self.t.lineage_cap / len(items))
-                tgt.update(waterfill(items, self.t.lineage_cap, item_cap))
-        return tgt, rate
+        return allocate(est, self.lineage, self.t), rate
 
     def thresholds(self, shards_remaining: int) -> dict[str, float]:
         """Per-bucket keep probabilities for the next dispatched shard.
