@@ -4,6 +4,10 @@ pexels,pexels,real,,,,source,,core train/validation reals
 docci,docci,real,,,,source,,core/test reals only
 imagenet,imagenet,real,,,,source,,core/test reals only
 reddit,reddit,wild,,,,source,,reddit configs: label column decides real vs fake
+relaion2B-en-research-safe,laion,real,,,,source,,supplement_edit source photos; ReLAION like the laion reals; canonical laion
+ffhq,ffhq,real,,,,source,,supplement_edit source photos (aligned faces)
+coco-2017-train,coco-2017,real,,,,source,,supplement_edit source photos
+yfcc15m,yfcc15m,real,,,,source,,supplement_edit source photos
 sd-1.4,sd-1.4,sd12,UNet,SD kl-f8 VAE (4-ch),open,draft,,
 stable-diffusion-v1-4,sd-1.4,sd12,UNet,SD kl-f8 VAE (4-ch),open,draft,,duplicate string of sd-1.4
 sd-1.5,sd-1.5,sd12,UNet,SD kl-f8 VAE (4-ch),open,draft,,
@@ -91,6 +95,21 @@ ltxv-2.3,ltxv-2.3,video,video DiT,LTX VAE,open,draft,,frames
 kling-video-v2.5-turbo,kling-2.5-turbo,video,unknown,unknown,closed,draft,,frames; first seen in Pass A (56 rows)
 veo-3,veo-3,video,unknown,unknown,closed,draft,,frames; core/test held-out
 sora-2,sora-2,video,unknown,unknown,closed,draft,,frames; core/test held-out
+black-forest-labs/FLUX.1-Krea-dev,flux.1-krea-dev,flux1,MMDiT,FLUX.1 VAE (16-ch),open,draft,,supplement_t2i; FLUX.1-dev variant by Krea
+lightx2v/Qwen-Image-Lightning,qwen-image-lightning,other_dit,MMDiT,Qwen-Image VAE,open,draft,,supplement_t2i; step-distilled Qwen-Image
+krea/Krea-2-Turbo,krea-2-turbo,unknown_arch,unknown,unknown,open,verify,,supplement_t2i; architecture not checked
+ideogram-ai/ideogram-4-nf4-diffusers,ideogram-4,unknown_arch,unknown,unknown,open,verify,,supplement_t2i; nf4 diffusers weights; architecture not checked
+black-forest-labs/FLUX.2-dev,flux.2-dev,flux2,DiT,FLUX.2 VAE,open,draft,,supplement_edit; editing with a training generator
+black-forest-labs/FLUX.2-klein-base-4B,flux.2-klein-base-4b,flux2,DiT,FLUX.2 VAE,open,draft,,supplement_edit; editing with a training generator
+black-forest-labs/FLUX.2-klein-9B,flux.2-klein-9b,flux2,DiT,FLUX.2 VAE,open,draft,,supplement_edit; core/test held-out generator
+black-forest-labs/FLUX.2-klein-9b-kv,flux.2-klein-9b-kv,flux2,DiT,FLUX.2 VAE,open,verify,,supplement_edit; klein-9B variant
+black-forest-labs/FLUX.2-klein-base-9B,flux.2-klein-base-9b,flux2,DiT,FLUX.2 VAE,open,draft,,supplement_edit
+Qwen/Qwen-Image-Edit-2511,qwen-image-edit-2511,other_dit,MMDiT,Qwen-Image VAE,open,draft,,supplement_edit
+diffusers/sdxl-instructpix2pix-768,sdxl-instructpix2pix,sdxl,UNet,SDXL VAE (4-ch),open,verify,,supplement_edit; InstructPix2Pix fine-tune of SDXL
+jdopensource/JoyAI-Image-Edit-Diffusers,joyai-image-edit,unknown_arch,unknown,unknown,open,verify,,supplement_edit; architecture not checked
+jdopensource/JoyAI-Image-Edit-Plus-Diffusers,joyai-image-edit-plus,unknown_arch,unknown,unknown,open,verify,,supplement_edit; architecture not checked
+meituan-longcat/LongCat-Image-Edit,longcat-image-edit,unknown_arch,unknown,unknown,open,verify,,supplement_edit; architecture not checked
+meituan-longcat/LongCat-Image-Edit-Turbo,longcat-image-edit-turbo,unknown_arch,unknown,unknown,open,verify,,supplement_edit; architecture not checked
 tiny-random-sana,tiny-random-sana,exclude,DiT,DC-AE,open,confirmed,,pure-noise 1024x1024 JPEGs (random-weight test pipeline); contact sheet 2026-11-16
 amateur-photography-v2.0,amateur-photography-v2.0,unmapped,unknown,unknown,open,verify,,Civitai; base model unknown
 amateur-photography-v5-final,amateur-photography-v5,unmapped,unknown,unknown,open,verify,,Civitai; base model unknown
