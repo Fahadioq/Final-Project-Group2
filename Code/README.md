@@ -22,6 +22,7 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py --split <split.parquet> --run-id <name>` | ready | Train (queued behind the shared GPU lock); settings in `configs/train_base.yaml`, override with `--set key=value`; `--standin` checks the pipeline on synthetic data |
 | 9 | `python Code/evaluate.py ...` | stub | Predictions and metrics for every evaluation set |
 | 10 | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.metrics --all` | ready | Per-generator and per-lineage metrics for every finished run (`analysis.run_catalog`: `done` in `logs/runs/queue.log`, all run files present, not smoke or mock) into `~/of_data/analysis/<run_id>/`; incremental (a run is recomputed when its `preds.parquet` or the taxonomy CSV changes, by content hash), so rerun it as runs finish (`--force` recomputes, `--run <dir>` scores single runs). `python -m analysis.run_catalog` prints the inventory |
+| 10a | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.shortcut_baseline` | ready (needs evaluation pools) | E3.1 metadata-only baseline (CPU; needs the remote's scikit-learn 1.9.0): `results/metadata_*.csv`, classifier in `~/of_data/shortcut/metadata_hgb/`; missing evaluation pools are reported as incomplete |
 | 10b | `cd Code && ~/dl-venv/bin/python -m analysis.transfer_matrix` | ready | E1 transfer matrix (core_validation primary, other sets too), E2 leave-one-out gaps against the baseline of the same variant and seed (seeds without a matching baseline run are listed as pending), SDXL style ablation, run inventory and coverage, into `~/of_data/analysis/summary/`; copy reviewed tables to `results/`. Figures pending |
 | 11 | `streamlit run Code/app/Home.py` | stub | The app |
 
@@ -30,6 +31,9 @@ resume by re-running the same command; check progress with `tail -f ~/of_data/lo
 `--dry-run` prints the current per-bucket thresholds (for an evaluation pool: its plan, without saving it).
 
 Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), `python -m tests.test_analysis` and `python -m tests.test_transfer_matrix` (Analysis).
+
+E3.1 tests (synthetic fixtures): `cd Code && python -m tests.test_shortcut_baseline`. Tests that fit the classifier need scikit-learn with `fit(X_val, y_val)` and print SKIPPED otherwise; run the full suite with `~/dl-venv/bin/python` on the remote before review.
+
 Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) or `--split <split.parquet>` (real views).
 
 ## Layout and ownership
