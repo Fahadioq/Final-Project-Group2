@@ -25,13 +25,15 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 10a | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.shortcut_baseline --evaluate-only` | ready | E3.1 metadata-only baseline, evaluation only (CPU; needs the scikit-learn version the classifier was saved with, 1.9.0 on the remote): the saved classifier in `~/of_data/shortcut/metadata_hgb/` and its tau, never retrained or written, on the test rows of `splits/baseline/all_families.parquet` (the CNN baseline's images); set, lineage and generator metrics, the scored rows (`metadata_preds.parquet`), permutation importance and single-feature rules into `~/of_data/analysis/metadata/`. Without `--evaluate-only` it trains the classifier (done once; writes `results/metadata_*.csv`) |
 | 10b | `cd Code && ~/dl-venv/bin/python -m analysis.transfer_matrix` | ready | E1 transfer matrix (core_validation primary, other sets too), E2 leave-one-out gaps against the baseline of the same variant and seed (seeds without a matching baseline run are listed as pending), SDXL style ablation, run inventory and coverage, into `~/of_data/analysis/summary/`; copy reviewed tables to `results/` |
 | 10c | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.figures` | ready | Report figures (E0-E5, E3.1 metadata vs CNN, architecture) from queue-confirmed runs into `~/of_data/analysis/figures/`, with `figures_status.csv` (drawn / partial / pending / not comparable, and the runs used) and `missing_runs.csv` (every run `scripts/run_experiments.sh` plans); stamped PRELIMINARY until `queue.log` has ALL DONE. The metadata-vs-CNN figure checks row ids against each baseline run's `preds.parquet` (`metadata_vs_cnn_coverage.csv`). If they differ, the figure is drawn on one common set of rows per backbone and set and marked PROVISIONAL, not a full-set comparison; runs whose labels disagree with the metadata rows are excluded and flagged. A figure missing any planned run, seed, family or JPEG quality is `partial`, with the missing combinations listed. Run `analysis.metrics --all` first. Dataset resize robustness was cancelled; the size flip stays pending until its set name is confirmed (`SIZE_FLIP_PREFIX`); the open-set figure is exploratory until its protocol is confirmed |
-| 11 | `streamlit run Code/app/Home.py` | stub | The app |
+| 11 | `cd Code && streamlit run app/Home.py` | partial | Streamlit app. Shortcut lens shows the E3.1 metadata-only verdict (needs `~/of_data/shortcut/metadata_hgb/` and the scikit-learn version it was trained with, 1.9.0 on the remote); the CNN comparison appears once `inference.py` is merged and the run has a checkpoint |
+
+App on the remote (same scikit-learn as the saved classifier): `cd Code && ~/dl-venv/bin/python -m streamlit run app/Home.py --server.port 8501`, then on the Mac `ssh -L 8501:localhost:8501 <remote>` and open http://localhost:8501. Each member uses their own port (8501/8502/8503).
 
 ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the file before resuming);
 resume by re-running the same command; check progress with `tail -f ~/of_data/logs/etl_*.log`;
 `--dry-run` prints the current per-bucket thresholds (for an evaluation pool: its plan, without saving it).
 
-Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), `python -m tests.test_analysis`, `python -m tests.test_transfer_matrix` and `python -m tests.test_figures` (Analysis).
+Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), `python -m tests.test_analysis`, `python -m tests.test_transfer_matrix` and `python -m tests.test_figures` (Analysis), and `python -m tests.test_app` (App).
 
 E3.1 tests (synthetic fixtures): `cd Code && python -m tests.test_shortcut_baseline`. Tests that fit the classifier need scikit-learn with `fit(X_val, y_val)` and print SKIPPED otherwise; run the full suite with `~/dl-venv/bin/python` on the remote before review.
 
@@ -48,7 +50,7 @@ Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) o
 | `scripts/` | Data | `mount_nvme.sh`, `run_etl.sh`, `stage_data.sh`, `gpu_run.sh` |
 | `data/`, `models/`, `train.py`, `evaluate.py`, `inference.py` | Modeling | loader (`memmap_dataset.py`), GPU augmentation (`gpu_aug.py`), synthetic stand-in store for testing (`standin.py`), backbones, two-head model (`models/`), training (`train.py`, `configs/train_base.yaml`), run directories and shared prediction code (`models/runs.py`), evaluation, inference API |
 | `analysis/`, `app/` | Analysis & App | metrics, shortcut baseline, transfer matrix, figures, mock runs, Streamlit app |
-| `tests/` | each role, its own files | `test_etl.py`, `test_data.py`, `test_models.py`, `test_train.py`, `test_analysis.py` |
+| `tests/` | each role, its own files | `test_etl.py`, `test_data.py`, `test_models.py`, `test_train.py`, `test_analysis.py`, `test_shortcut_baseline.py`, `test_app.py` |
 
 ## Data on disk
 
