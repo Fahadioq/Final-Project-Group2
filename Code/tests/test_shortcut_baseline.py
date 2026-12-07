@@ -303,6 +303,7 @@ def _hashes(model_dir: Path) -> dict:
 
 
 def test_evaluate_only_scores_the_split_rows_and_keeps_the_model():
+    from analysis import metrics as M
     with tempfile.TemporaryDirectory() as tmp:
         root, model_dir, split = _eval_fixture(Path(tmp))
         before = _hashes(model_dir)
@@ -325,9 +326,29 @@ def test_evaluate_only_scores_the_split_rows_and_keeps_the_model():
         lin = pd.read_csv(out / "metadata_per_lineage.csv")
         gen = pd.read_csv(out / "metadata_per_generator.csv")
         assert set(lin["set"]) == {"core_validation", "core_test", "supplement_t2i"} and len(gen) >= len(lin)
+        scored = pd.read_parquet(out / "metadata_preds.parquet")                   # the exact rows scored
+        assert set(scored.loc[scored["set"] == "core_validation", "row_id"]) == set(want["row_id"][:-1])
+        assert not scored["row_id"].duplicated().any() and set(scored["set"]) == set(lin["set"])
         assert len(pd.read_csv(out / "metadata_importance.csv")) == 12
         rules = pd.read_csv(out / "metadata_single_feature.csv")
         assert rules["best"].sum() == 1 and "core_test_balanced_acc" in rules
+        assert src["outputs_sha256"]["metadata_preds.parquet"] == M.sha256(out / "metadata_preds.parquet")
+        assert src["n_scored_rows"] == len(scored)
+
+        # a later evaluation that scores nothing must not leave the earlier rows and tables looking current
+        SB.main(["--evaluate-only", "--data-root", str(root), "--model-dir", str(model_dir), "--n-boot", "20",
+                 "--eval-pools", "reddit_test"])
+        assert not (out / "metadata_preds.parquet").exists() and not (out / "metadata_per_lineage.csv").exists()
+        src = json.loads((out / "metadata_eval_source.json").read_text())
+        assert src["n_scored_rows"] == 0 and "metadata_preds.parquet" not in src["outputs_sha256"]
+        try:                                                                       # fails after scoring
+            SB.main(["--evaluate-only", "--data-root", str(root), "--model-dir", str(model_dir), "--n-boot", "20",
+                     "--train-pool", "no_such_pool"])
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError("a missing training pool must fail")
+        assert not (out / "metadata_eval_source.json").exists()                    # nothing looks finished
 
 
 def test_evaluate_only_pairs_the_same_images_as_the_cnn():

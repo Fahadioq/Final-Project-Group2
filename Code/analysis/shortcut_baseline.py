@@ -40,7 +40,11 @@ classifier. The model folder is only read; its file hashes are checked before an
 
     cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.shortcut_baseline --evaluate-only
     # -> <OF_DATA>/analysis/metadata/: metadata_metrics.csv, metadata_per_lineage.csv, metadata_per_generator.csv,
-    #    metadata_importance.csv, metadata_single_feature.csv, metadata_eval_source.json
+    #    metadata_importance.csv, metadata_single_feature.csv, metadata_eval_source.json, and metadata_preds.parquet
+    #    (every scored row: row_id, set, label, p_fake, model, lineage, generator; analysis.figures checks these
+    #    row ids against the CNN baseline's preds.parquet before comparing the two). metadata_eval_source.json is
+    #    removed when an evaluation starts and written last, with the SHA-256 of every output it wrote; outputs
+    #    of an earlier evaluation that this one did not produce (nothing scored) are removed.
 
 Outputs: results/metadata_metrics.csv, results/metadata_importance.csv, results/metadata_single_feature.csv
 (real runs only) and <OF_DATA>/shortcut/metadata_hgb/{model.joblib, meta.json} (outside git).
@@ -413,6 +417,13 @@ def evaluate_only(args) -> int:
     split = Path(args.split) if args.split else root / "splits" / f"{DEFAULT_SPLIT}.parquet"
     test = split_test_rows(split)
     print(f"classifier {model_dir} (scikit-learn {meta['sklearn']}, tau {tau:.4f}); test rows from {split}")
+    out = Path(args.results_dir) if args.results_dir else root / "analysis" / "metadata"
+    if out.resolve() == model_dir.resolve():
+        raise ValueError("--results-dir must not be the model folder")
+    out.mkdir(parents=True, exist_ok=True)
+    # the source file marks a finished evaluation: remove the old one first, so an evaluation that fails part-way
+    # never leaves earlier outputs looking current (it is written last, with the hash of every output)
+    (out / "metadata_eval_source.json").unlink(missing_ok=True)
 
     rows, scored, rule_sets, coverage = [], [], {}, []
     found = load_test_rows(test, args.data_root)
@@ -439,7 +450,7 @@ def evaluate_only(args) -> int:
         print(f"{name}: {row['status']} (fake {row['n_fake']:,}, real {row['n_real']:,}) F1 {row['f1']:.4f} "
               f"AUROC {row['auroc']:.4f} detection rate {row['tpr_at_tau']:.4f}")
 
-    per = {}
+    per, preds = {}, None
     if scored:
         preds = pd.concat(scored, ignore_index=True)
         names = M.canonical_names()
@@ -467,27 +478,33 @@ def evaluate_only(args) -> int:
     importance = permutation_table(model, X_dev, y_dev, id_dev, args.seed)
     rules = single_feature_table(X_tr, y_tr, X_dev, y_dev, {"dev": (X_dev[pos], y_dev[pos]), **rule_sets})
 
-    out = Path(args.results_dir) if args.results_dir else root / "analysis" / "metadata"
-    if out.resolve() == model_dir.resolve():
-        raise ValueError("--results-dir must not be the model folder")
-    out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame([dev_row, *rows]).to_csv(out / "metadata_metrics.csv", index=False)
-    for by, table in per.items():
-        table.to_csv(out / f"metadata_per_{by}.csv", index=False)
+    for by in ("lineage", "generator"):
+        if by in per:
+            per[by].to_csv(out / f"metadata_per_{by}.csv", index=False)
+        else:                                       # nothing scored: never leave an earlier evaluation's table
+            (out / f"metadata_per_{by}.csv").unlink(missing_ok=True)
+    if preds is not None:  # the scored rows, so the row ids can be checked against a CNN run's preds.parquet
+        preds.to_parquet(out / "metadata_preds.parquet", index=False)
+    else:
+        (out / "metadata_preds.parquet").unlink(missing_ok=True)
     importance.to_csv(out / "metadata_importance.csv", index=False)
     rules.to_csv(out / "metadata_single_feature.csv", index=False)
+    after = {f: M.sha256(model_dir / f) for f in ("model.joblib", "meta.json")}
+    if after != before:
+        raise RuntimeError("the classifier files changed during evaluation")
+    written = ["metadata_metrics.csv", *[f"metadata_per_{by}.csv" for by in per], "metadata_importance.csv",
+               "metadata_single_feature.csv"] + (["metadata_preds.parquet"] if preds is not None else [])
     source = {"mode": "evaluate-only", "model_dir": str(model_dir), "model_files_sha256": before,
               "trained_with": {k: meta.get(k) for k in ("sklearn", "n_train", "n_dev", "n_iter", "git_commit",
                                                        "finished_utc")},
               "tau": tau, "split": str(split), "split_sha256": M.sha256(split), "taxonomy_sha256": M.sha256(paths.TAXONOMY_CSV),
               "test_rows": coverage, "rebuilt_train_dev": rebuilt, "rebuilt_differs": bool(differs),
               "n_boot": args.n_boot, "seed": args.seed, "sklearn": sklearn.__version__, "git_commit": git_commit(),
+              "n_scored_rows": 0 if preds is None else int(len(preds)),
+              "outputs_sha256": {f: M.sha256(out / f) for f in written},
               "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     (out / "metadata_eval_source.json").write_text(json.dumps(source, indent=2, default=str))
-
-    after = {f: M.sha256(model_dir / f) for f in ("model.joblib", "meta.json")}
-    if after != before:
-        raise RuntimeError("the classifier files changed during evaluation")
     best = rules.loc[rules["best"]].iloc[0]
     print(f"best single-feature rule: {best['rule']} (dev balanced accuracy {best['dev_balanced_acc']:.4f})")
     print(f"wrote {out}/metadata_*.csv; classifier unchanged")
