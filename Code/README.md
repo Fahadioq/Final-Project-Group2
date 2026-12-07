@@ -21,7 +21,7 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 7 | `bash Code/scripts/stage_data.sh C R` | ready | Copy views from EBS to NVMe before training |
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py --split <split.parquet> --run-id <name>` | ready | Train (queued behind the shared GPU lock); settings in `configs/train_base.yaml`, override with `--set key=value`; `--standin` checks the pipeline on synthetic data |
 | 9 | `python Code/evaluate.py --run <run_dir> --split <split.parquet>` | ready | Scores every `test:<set>` role into the run's `preds.parquet`; `--jpeg Q ...` adds `<set>@jpeg<Q>` (E4), `--jpeg-fakes Q ...` adds `<set>@fakejpeg<Q>` (E3 format flip) |
-| 9b | `PYTHON=~/dl-venv/bin/python bash Code/scripts/run_experiments.sh` (inside tmux) | ready | Every run in one queue: smoke test, baseline, single-family, leave-one-out, then JPEG robustness and format flip on the baseline; finished runs are skipped on re-run; progress in `~/of_data/logs/runs/queue.log` |
+| 9b | `bash Code/scripts/stage_data.sh C R N && PYTHON=~/dl-venv/bin/python bash Code/scripts/run_experiments.sh` (inside tmux) | ready | Every experiment: E0 and E2 with 3 seeds and ConvNeXt-T, E1, E5 binary-only ablation, E3 protocols N and R, then E4 JPEG sweep and format flip; finished runs are skipped on re-run; progress in `~/of_data/logs/runs/queue.log` |
 | 10 | `Code/analysis/*` | stub | Metrics, metadata baseline, transfer matrix, figures |
 | 10b | `python Code/inference.py --run <run_dir> <image> ...` | ready | Score image files with a trained run; the app uses `inference.load(run_dir).predict(pil_image)` |
 | 11 | `streamlit run Code/app/Home.py` | stub | The app |
