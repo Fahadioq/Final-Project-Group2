@@ -7,6 +7,10 @@ Run every command from the repo root on `Final-Project-Group2` unless noted. Pyt
 Data lives outside the repo in `~/of_data/` (EBS, durable) and `/mnt/nvme/` (instance store, wiped on
 every stop/start). Never commit images, crops, or checkpoints: the data is CC BY-NC 4.0.
 
+[`VALIDATION.md`](VALIDATION.md): status against PLAN.md (completed, pending, cancelled, exploratory), AWS
+deployment and validation commands, the workflow for the real results and figures, the app testing checklist,
+and the remaining limitations.
+
 ## Run order
 
 | Step | Command | Status | What it does |
