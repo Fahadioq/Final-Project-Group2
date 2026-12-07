@@ -265,6 +265,110 @@ def test_end_to_end_cli():
         assert meta["n_iter"] == model.n_iter_ and meta["excluded_lineages"] == ["exclude", "unmapped"]
 
 
+# Evaluation only (runs on any scikit-learn: the test classifier is fitted without X_val)
+
+def _eval_fixture(tmp: Path):
+    """Synthetic store + a saved classifier (plain fit, not the E3.1 method) + a baseline split whose test rows are a
+    subset of the pools, plus one row id missing from the index. Returns (root, model_dir, split rows)."""
+    import sklearn
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    root = _fixture(tmp)
+    df, _ = SB.load_pool("core_train", root)
+    dev = SB.dev_mask(df)
+    X, y = SB.build_features(df).to_numpy(), df["y"].to_numpy()
+    model = HistGradientBoostingClassifier(max_iter=20, categorical_features=SB.CATEGORICAL, random_state=0)
+    model.fit(X[~dev], y[~dev])
+    meta = {"features": SB.FEATURES, "categories": SB.CATEGORIES, "tau": 0.5, "sklearn": sklearn.__version__,
+            "n_train": int((~dev).sum()), "n_dev": int(dev.sum()), "n_iter": int(model.n_iter_)}
+    model_dir = SB.save_model(model, meta, tmp / "model")
+    parts = []
+    for pool, step in (("core_validation", 2), ("core_test", 1), ("supplement_t2i", 1)):
+        ids = pq.read_table(paths.index_path(pool, "synthetic-00000", root=root), columns=["row_id"]).column("row_id")
+        ids = ids.to_pylist()[::step]
+        parts.append(pd.DataFrame({"row_id": ids, "pool": pool, "role": f"test:{pool}"}))
+    parts.append(pd.DataFrame({"row_id": ["core_validation-999999"], "pool": "core_validation",
+                               "role": "test:core_validation"}))                       # not in the index
+    parts.append(pd.DataFrame({"row_id": df["row_id"][:50], "pool": "core_train", "role": "train"}))
+    split = pd.concat(parts, ignore_index=True).assign(attr_class="x", bce_mask=True)
+    path = root / "splits" / "baseline" / "all_families.parquet"
+    path.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pandas(split, schema=schemas.SPLIT_SCHEMA, preserve_index=False), path)
+    return root, model_dir, split
+
+
+def _hashes(model_dir: Path) -> dict:
+    from analysis import metrics as M
+    return {f: M.sha256(model_dir / f) for f in ("model.joblib", "meta.json")}
+
+
+def test_evaluate_only_scores_the_split_rows_and_keeps_the_model():
+    with tempfile.TemporaryDirectory() as tmp:
+        root, model_dir, split = _eval_fixture(Path(tmp))
+        before = _hashes(model_dir)
+        SB.main(["--evaluate-only", "--data-root", str(root), "--model-dir", str(model_dir), "--n-boot", "20"])
+        assert _hashes(model_dir) == before                                         # classifier never written
+        out = root / "analysis" / "metadata"                                        # default: outside git and model
+        assert not (paths.RESULTS_DIR / "metadata_eval_source.json").exists()
+        m = pd.read_csv(out / "metadata_metrics.csv").set_index("set")
+        assert list(m.index) == ["dev", *SB.EVAL_POOLS]
+        assert m.loc["core_test", "status"] == "ok" and m.loc["core_test", "n_fake"] == m.loc["core_test", "n_real"]
+        assert "1 split rows missing" in m.loc["core_validation", "status"]
+        want = split[split["role"] == "test:core_validation"]
+        src = json.loads((out / "metadata_eval_source.json").read_text())
+        cov = {c["set"]: c for c in src["test_rows"]}
+        assert cov["core_validation"]["split_rows"] == len(want) and cov["core_validation"]["found"] == len(want) - 1
+        assert m.loc["reddit_test", "status"] == "incomplete: set not in the split"
+        t2i = m.loc["supplement_t2i"]
+        assert t2i["status"].startswith("fake-only") and math.isnan(t2i["auroc"]) and 0 <= t2i["tpr_at_tau"] <= 1
+        assert src["mode"] == "evaluate-only" and src["tau"] == 0.5 and not src["rebuilt_differs"]
+        lin = pd.read_csv(out / "metadata_per_lineage.csv")
+        gen = pd.read_csv(out / "metadata_per_generator.csv")
+        assert set(lin["set"]) == {"core_validation", "core_test", "supplement_t2i"} and len(gen) >= len(lin)
+        assert len(pd.read_csv(out / "metadata_importance.csv")) == 12
+        rules = pd.read_csv(out / "metadata_single_feature.csv")
+        assert rules["best"].sum() == 1 and "core_test_balanced_acc" in rules
+
+
+def test_evaluate_only_pairs_the_same_images_as_the_cnn():
+    from analysis import metrics as M
+    with tempfile.TemporaryDirectory() as tmp:
+        root, model_dir, split = _eval_fixture(Path(tmp))
+        SB.main(["--evaluate-only", "--data-root", str(root), "--model-dir", str(model_dir), "--n-boot", "20"])
+        meta_lin = pd.read_csv(root / "analysis" / "metadata" / "metadata_per_lineage.csv")
+        # a CNN run scored on the same split rows, analysed with the same analysis.metrics code
+        test = split[split["role"].str.startswith("test:")]
+        cnn = test.drop(columns="pool").merge(M.read_index(root, row_ids=test["row_id"].tolist()), on="row_id")
+        cnn["set"] = cnn["role"].str[len("test:"):]
+        cnn["label"] = (cnn["label"] == "fake").astype(int)
+        cnn["p_fake"] = np.random.default_rng(1).random(len(cnn))          # any scores: only the sampling is compared
+        cnn_lin = M.evaluate_groups(cnn, 0.5, by="lineage", n_boot=20)
+        key = ["set", "group", "n_fake", "n_real"]
+        a = meta_lin[key].sort_values(key[:2]).reset_index(drop=True)
+        b = cnn_lin[key].sort_values(key[:2]).reset_index(drop=True)
+        assert a.equals(b)                                                          # identical balanced samples
+
+
+def test_evaluate_only_refuses_other_sklearn_and_model_dir_output():
+    with tempfile.TemporaryDirectory() as tmp:
+        root, model_dir, _ = _eval_fixture(Path(tmp))
+        before = _hashes(model_dir)
+        args = ["--evaluate-only", "--data-root", str(root), "--model-dir", str(model_dir), "--n-boot", "20"]
+        assert "model folder" in _raises(lambda: SB.main([*args, "--results-dir", str(model_dir)]), ValueError)
+        assert _hashes(model_dir) == before                                         # never writes into the model
+        meta = json.loads((model_dir / "meta.json").read_text())
+        meta["sklearn"] = "0.0.0"
+        (model_dir / "meta.json").write_text(json.dumps(meta))
+        assert "0.0.0" in _raises(lambda: SB.main(args), RuntimeError)
+        assert _hashes(model_dir)["model.joblib"] == before["model.joblib"]
+        assert not (root / "analysis" / "metadata").exists()                        # nothing written
+
+
+def test_training_mode_still_requires_dev_early_stopping():
+    if not SB.supports_dev_early_stopping():
+        assert "AWS" in _raises(lambda: SB.main(["--data-root", "/nonexistent"]), RuntimeError)
+
+
 TIER2 = {"test_fit_with_dev_early_stopping", "test_save_load_roundtrip", "test_end_to_end_cli"}
 
 if __name__ == "__main__":
