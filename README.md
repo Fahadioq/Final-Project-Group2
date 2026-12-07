@@ -9,7 +9,7 @@ Generative models such as Stable Diffusion and Midjourney now produce photoreali
 - **Dataset:** [OpenFake](https://huggingface.co/datasets/ComplexDataLab/OpenFake) (Livernoche et al., 2025) v.2.0
 - **Model:** Various pretrained backbones
 - **Framework:** PyTorch
-- **Experiments:** in-distribution baseline, cross-generator evaluation, robustness to JPEG compression and resizing, and a shortcut-bias control.
+- **Experiments:** in-distribution baseline, cross-generator evaluation, robustness to JPEG compression, and a shortcut-bias control.
 - **Metrics:** F1-score,  the generalization gap
 
 ## Repository structure
