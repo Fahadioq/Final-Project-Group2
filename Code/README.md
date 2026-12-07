@@ -21,14 +21,15 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 7 | `bash Code/scripts/stage_data.sh C R` | ready | Copy views from EBS to NVMe before training |
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py --split <split.parquet> --run-id <name>` | ready | Train (queued behind the shared GPU lock); settings in `configs/train_base.yaml`, override with `--set key=value`; `--standin` checks the pipeline on synthetic data |
 | 9 | `python Code/evaluate.py ...` | stub | Predictions and metrics for every evaluation set |
-| 10 | `cd Code && python -m analysis.metrics --run <run_dir>` | partial | Per-generator and per-lineage metrics; metadata baseline, transfer matrix and figures pending |
+| 10 | `cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.metrics --all` | ready | Per-generator and per-lineage metrics for every finished run (`analysis.run_catalog`: `done` in `logs/runs/queue.log`, all run files present, not smoke or mock) into `~/of_data/analysis/<run_id>/`; incremental (a run is recomputed when its `preds.parquet` or the taxonomy CSV changes, by content hash), so rerun it as runs finish (`--force` recomputes, `--run <dir>` scores single runs). `python -m analysis.run_catalog` prints the inventory |
+| 10b | `cd Code && ~/dl-venv/bin/python -m analysis.transfer_matrix` | ready | E1 transfer matrix (core_validation primary, other sets too), E2 leave-one-out gaps against the baseline of the same variant and seed (seeds without a matching baseline run are listed as pending), SDXL style ablation, run inventory and coverage, into `~/of_data/analysis/summary/`; copy reviewed tables to `results/`. Figures pending |
 | 11 | `streamlit run Code/app/Home.py` | stub | The app |
 
 ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the file before resuming);
 resume by re-running the same command; check progress with `tail -f ~/of_data/logs/etl_*.log`;
 `--dry-run` prints the current per-bucket thresholds (for an evaluation pool: its plan, without saving it).
 
-Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), and `python -m tests.test_analysis` (Analysis).
+Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), `python -m tests.test_analysis` and `python -m tests.test_transfer_matrix` (Analysis).
 Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) or `--split <split.parquet>` (real views).
 
 ## Layout and ownership

@@ -1,7 +1,16 @@
 """Report metrics for run directories: balanced per-generator sets, F1 at the run's fixed tau, AUROC,
 TPR at 5% FPR, balanced accuracy, oracle-tau F1, bootstrap CIs, generalization gaps, mean/sd over seeds.
 
+    cd Code && python -m analysis.metrics --all                     # every finished run (analysis.run_catalog)
     cd Code && python -m analysis.metrics --run ~/of_data/mock/runs/MOCK-e0-all-s0 --index-root ~/of_data/mock
+
+Output: <data root>/analysis/<run_id>/per_generator.csv and per_lineage.csv, next to (not inside) the run
+directories, so run files are never touched and mock runs (~/of_data/mock/runs) stay under ~/of_data/mock.
+
+With --all, a run is recomputed only when its inputs changed: source.json next to the CSVs records SHA-256 hashes
+of preds.parquet and the taxonomy CSV (lineages and generator names come from it) and the bootstrap settings.
+--force recomputes everything. So the command can be repeated as new runs finish. A set without reals (supplement_t2i) gets no binary metrics, only the
+detection rate at tau (tpr_at_tau): the share of its fakes with p_fake >= tau.
 
 Predictions are joined to the index on row_id to get each image's generator and lineage. tau comes from
 model_card.json; an image is predicted fake when p_fake >= tau (same rule as models/runs.py).
@@ -9,12 +18,14 @@ model_card.json; an image is predicted fake when p_fake >= tau (same rule as mod
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import zlib
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 import yaml
 from sklearn.metrics import balanced_accuracy_score, f1_score, precision_recall_curve, roc_auc_score, roc_curve
@@ -76,7 +87,8 @@ def read_run(run_dir: Path | str) -> dict:
     preds = table.to_pandas()
     check_scores(preds["label"], preds["p_fake"])
     return {
-        "run_id": card["run_id"],
+        "run_id": run_dir.name,          # the directory name: runs renamed after training keep their old card id
+        "card_run_id": card["run_id"],
         "preds": preds,
         "card": card,
         "metrics": json.loads((run_dir / "metrics.json").read_text()),
@@ -87,14 +99,18 @@ def read_run(run_dir: Path | str) -> dict:
 
 
 def read_index(root: Path | str | None = None, pools=None,
-               columns=("row_id", "pool", "label", "model", "lineage")) -> pd.DataFrame:
-    """Read index files under <root>/index/ (all pools, or the given ones). row_id must be unique."""
+               columns=("row_id", "pool", "label", "model", "lineage"), row_ids=None) -> pd.DataFrame:
+    """Read index files under <root>/index/ (all pools, or the given ones). row_id must be unique.
+
+    row_ids: read only these rows (filtered while reading), so the 2.3M-row core_train pool is not loaded whole.
+    """
+    where = ds.field("row_id").isin(sorted(set(row_ids))) if row_ids is not None else None
     base = Path(root or paths.OF_DATA) / "index"
     pools = pools or sorted(p.name for p in base.iterdir() if p.is_dir())
     files = [f for pool in pools for f in sorted(paths.index_dir(pool, root).glob("*.parquet"))]
     if not files:
         raise FileNotFoundError(f"no index files under {base} for pools {pools}")
-    index = pd.concat([load_index(pool, list(columns), root=root)
+    index = pd.concat([load_index(pool, list(columns), root=root, filter=where)
                        for pool in sorted({f.parent.name for f in files})], ignore_index=True)
     dup = index["row_id"].duplicated()
     if dup.any():
@@ -244,22 +260,44 @@ def balanced_set(df: pd.DataFrame, group: str, by: str = "generator", seed: int 
     return pd.concat([take_f, take_r]), len(fakes) - n
 
 
+def detection_rate(p_fakes, tau: float, n_boot: int = N_BOOT, seed: int = 0,
+                   level: float = 0.95) -> tuple[float, float, float]:
+    """Share of fakes with p_fake >= tau (TPR at tau), with a bootstrap CI. Needs no reals."""
+    p = np.asarray(p_fakes, dtype=np.float64)
+    if len(p) == 0:
+        return float("nan"), float("nan"), float("nan")
+    rng = np.random.default_rng(seed)
+    draws = (p[rng.integers(0, len(p), (int(n_boot), len(p)))] >= tau).mean(1)
+    lo, hi = np.percentile(draws, [(1 - level) / 2 * 100, (1 + level) / 2 * 100])
+    return float((p >= tau).mean()), float(lo), float(hi)
+
+
 def evaluate_groups(df: pd.DataFrame, tau: float, by: str = "generator", sets=None,
                     n_boot: int = N_BOOT, seed: int = 0) -> pd.DataFrame:
-    """One row per (set, fake group): counts, point metrics and bootstrap CIs on a balanced set."""
+    """One row per (set, fake group): counts, point metrics and bootstrap CIs on a balanced set.
+
+    In a set without reals the group's fakes are kept as they are: the binary metrics stay NaN and only
+    tpr_at_tau is reported (status "fake-only").
+    """
     tau = check_tau(tau)
     rows = []
     for set_name in sets or sorted(df["set"].unique()):
         part = df[df["set"] == set_name]
+        fake_only = not (part["label"] == 0).any()
         for group in sorted(part.loc[part["label"] == 1, by].unique()):
-            bal, dropped = balanced_set(part, group, by=by, seed=seed)
+            if fake_only:
+                bal, dropped = part[(part["label"] == 1) & (part[by] == group)], 0
+            else:
+                bal, dropped = balanced_set(part, group, by=by, seed=seed)
             y, p = bal["label"].to_numpy(), bal["p_fake"].to_numpy()
             n_fake, n_real = int(y.sum()), int(len(y) - y.sum())
             row = {"set": set_name, "group_by": by, "group": group, "n_fake": n_fake, "n_real": n_real,
-                   "fakes_dropped": dropped, "small": min(n_fake, n_real) < MIN_PER_CLASS}
+                   "fakes_dropped": dropped, "small": min(n_fake, n_real) < MIN_PER_CLASS,
+                   "status": "fake-only: detection rate at tau only" if fake_only else "ok"}
             row.update(score(y, p, tau))
             for m, (lo, hi) in bootstrap_ci(y, p, tau, n_boot=n_boot, seed=seed).items():
                 row[f"{m}_lo"], row[f"{m}_hi"] = lo, hi
+            row["tpr_at_tau"], row["tpr_at_tau_lo"], row["tpr_at_tau_hi"] = detection_rate(p[y == 1], tau, n_boot, seed)
             rows.append(row)
     return pd.DataFrame(rows)
 
@@ -311,26 +349,94 @@ def mean_sd(tables: list[pd.DataFrame], seeds: list[int], keys=("set", "group_by
 
 # ---- command line -----------------------------------------------------------------------------------------
 
-def main() -> int:
+def analysis_dir(run_dir: Path | str) -> Path:
+    """<data root>/analysis/<run_id> for a run in <data root>/runs/<run_id>."""
+    run_dir = Path(run_dir)
+    return run_dir.parent.parent / "analysis" / run_dir.name
+
+
+def sha256(path: Path | str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inputs_of(run_dir: Path) -> dict:
+    """What a run's analysis CSVs depend on (contents, not file times: SFTP uploads change the times)."""
+    return {"preds_sha256": sha256(Path(run_dir) / "preds.parquet"), "taxonomy_sha256": sha256(paths.TAXONOMY_CSV)}
+
+
+def read_source(run_dir: Path) -> dict | None:
+    path = analysis_dir(run_dir) / "source.json"
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def analysis_current(run_dir: Path) -> bool:
+    """True when both CSVs exist and were computed from the current predictions and taxonomy."""
+    out = analysis_dir(run_dir)
+    src = read_source(run_dir)
+    if src is None or not all((out / f"per_{by}.csv").exists() for by in ("generator", "lineage")):
+        return False
+    return all(src.get(k) == v for k, v in inputs_of(run_dir).items())
+
+
+def up_to_date(run_dir: Path, n_boot: int = N_BOOT, seed: int = 0) -> bool:
+    """analysis_current, and computed with the same bootstrap settings."""
+    src = read_source(run_dir) or {}
+    return analysis_current(run_dir) and src.get("n_boot") == n_boot and src.get("seed") == seed
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", required=True, nargs="+", help="run directories")
-    ap.add_argument("--index-root", default=None, help="root holding index/<pool>/ (default ~/of_data)")
+    pick = ap.add_mutually_exclusive_group(required=True)
+    pick.add_argument("--run", nargs="+", help="run directories")
+    pick.add_argument("--all", action="store_true", help="every ready run from analysis.run_catalog")
+    ap.add_argument("--data-root", default=None, help="root holding runs/ and logs/ for --all (default ~/of_data)")
+    ap.add_argument("--no-queue", action="store_true", help="with --all: trust the artifacts, not queue.log")
+    ap.add_argument("--allow-unlogged", action="store_true", help="with --all: accept complete runs missing from "
+                    "queue.log (renamed runs the queue has not reached yet)")
+    ap.add_argument("--force", action="store_true", help="with --all: recompute runs that are up to date")
+    ap.add_argument("--index-root", default=None, help="root holding index/<pool>/ (default: --data-root)")
     ap.add_argument("--n-boot", type=int, default=N_BOOT)
     ap.add_argument("--seed", type=int, default=0)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    index = read_index(args.index_root)
+    if args.all:
+        from analysis.run_catalog import catalog
+        cat = catalog(args.data_root, use_queue=not args.no_queue, allow_unlogged=args.allow_unlogged)
+        for _, r in cat[~cat["ready"]].iterrows():
+            print(f"skip {r['run_id']}: {r['status']}")
+        if args.allow_unlogged:
+            print("WARNING: --allow-unlogged accepts runs that queue.log does not confirm")
+        run_dirs = [Path(p) for p in cat.loc[cat["ready"], "path"]]
+        todo = [d for d in run_dirs if args.force or not up_to_date(d, args.n_boot, args.seed)]
+        print(f"{len(run_dirs)} ready runs, {len(run_dirs) - len(todo)} already up to date, {len(todo)} to compute")
+        if not todo:
+            return 0
+    else:
+        todo = [Path(p) for p in args.run]
+
+    needed = set().union(*(pq.read_table(d / "preds.parquet", columns=["row_id"]).column("row_id").to_pylist()
+                           for d in todo))
+    index = read_index(args.index_root or args.data_root, row_ids=needed)
     group_map = canonical_names()
-    for run_dir in map(Path, args.run):
+    for run_dir in todo:
         run = read_run(run_dir)
         df = attach_index(run["preds"], index, group_map=group_map)
-        out = run_dir / "analysis"
-        out.mkdir(exist_ok=True)
+        out = analysis_dir(run_dir)
+        out.mkdir(parents=True, exist_ok=True)
         for by in ("generator", "lineage"):
             table = evaluate_groups(df, run["card"]["tau"], by=by, n_boot=args.n_boot, seed=args.seed)
             table.insert(0, "run_id", run["run_id"])
             table.insert(1, "mock", run["mock"])
             table.to_csv(out / f"per_{by}.csv", index=False)
+        (out / "source.json").write_text(json.dumps(
+            {**inputs_of(run_dir), "run_id": run["run_id"], "n_boot": args.n_boot, "seed": args.seed}, indent=2))
         tag = "MOCK run (synthetic numbers)" if run["mock"] else "run"
         ckpt = "" if run["has_checkpoint"] else ", no checkpoint"
         print(f"{tag} {run['run_id']}{ckpt} -> {out}")
