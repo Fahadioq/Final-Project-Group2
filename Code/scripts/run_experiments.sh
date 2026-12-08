@@ -5,6 +5,8 @@
 # Finished runs are skipped, so re-running continues after an interruption.
 # Progress: ~/of_data/logs/runs/queue.log (one line per run); full output in ~/of_data/logs/runs/<run-id>.log.
 set -uo pipefail
+ulimit -n "$(ulimit -Hn)"                   # view N reads both the N and C shard files; the default limit of
+                                            # 1024 open files is too low and the data loader stops with errno 24
 cd "$(dirname "$0")/../.."                  # repo root, so Code/... paths work from anywhere
 PY=${PYTHON:-python}
 OF_DATA=${OF_DATA:-$HOME/of_data}
