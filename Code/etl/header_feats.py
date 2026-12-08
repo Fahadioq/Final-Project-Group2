@@ -1,6 +1,6 @@
 """Header-only image features (no pixel decoding). Owner: Data.
 
-Used for every streamed row (index), by the metadata-only shortcut baseline (E3.1), and by the
+Used for every streamed row (index), by the metadata-only shortcut baseline, and by the
 app's Shortcut lens. `PIL.Image.open` parses headers lazily, so this is cheap.
 """
 from __future__ import annotations
