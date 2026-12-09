@@ -1,0 +1,84 @@
+# ETL for the evaluation pools (PLAN section 4.2). Run one pool at a time:
+#   bash Code/scripts/run_etl.sh core_validation        (or core_test, reddit_test, supplement_t2i, supplement_edit)
+# Each pool gets a fixed plan (files + per-bucket keep probabilities) from a metadata-only prescan, saved to
+# ~/of_data/manifests/<pool>_plan.json before anything is downloaded; see etl/stream.py.
+#
+# Caps are per bucket: "fake:<model string>" or "real:<source>". lineage_cap null means no lineage cap: every
+# model string is capped at string_cap. .inf keeps everything. Selection keeps ~headroom x cap so that
+# etl/make_splits.py can trim each bucket to exactly its cap by hash rank, as for core_train.
+
+# Must equal etl_core_train.yaml (checked at startup): every image goes through the same recipe.
+views:
+  size: 256
+  max_mp: 2.0
+  target_mp: 1.0
+
+eligibility:
+  min_side: 256
+
+runtime:
+  workers: 3
+  downloads: 3
+  min_free_gb: 25
+
+headroom: 1.2             # keep ~20% over each cap; eligibility rates for laion/pexels/train fakes come from the
+                          # core_train census, other buckets assume every image is eligible
+
+pools:
+  core_validation:        # in-distribution test: <= 300 per generator + ~9k LAION/Pexels
+    revision: v2.0
+    files: core/validation-*.parquet
+    targets:
+      lineage_cap: null
+      string_cap: 300
+      real_caps: {laion: 4500, pexels: 4500}
+      real_default_cap: 300
+      unmapped_cap: 300
+      exclude_cap: 0
+
+  core_test:              # OpenFake OOD generators: <= 500 per generator + ~9k DOCCI/ImageNet
+    revision: v2.0
+    files: core/test-*.parquet
+    targets:
+      lineage_cap: null
+      string_cap: 500
+      real_caps: {docci: 4500, imagenet: 4500}
+      real_default_cap: 500
+      unmapped_cap: 500
+      exclude_cap: 0
+
+  reddit_test:            # in the wild: every real (~7k) + about as many fakes (model is "reddit" for both)
+    revision: v2.0
+    files: reddit/test-*.parquet
+    targets:
+      lineage_cap: null
+      string_cap: 7500    # fake:reddit (lineage "wild")
+      real_caps: {reddit: .inf}
+      real_default_cap: .inf
+      unmapped_cap: 7500
+      exclude_cap: 0
+
+  supplement_t2i:         # v2.1: all of FLUX.1-Krea-dev, Ideogram-4, Qwen-Image-Lightning (1k each) + 1k of Krea-2-Turbo
+    revision: v2.1
+    files: supplement/t2i/2026-11/*.parquet
+    targets:
+      lineage_cap: null
+      string_cap: 1000
+      real_caps: {}
+      real_default_cap: 0
+      unmapped_cap: 1000
+      exclude_cap: 0
+
+  supplement_edit:        # v2.1: 11 editing models, ~14k rows each, files grouped by model (144 files, 322 GB)
+    revision: v2.1
+    files: supplement/edit/2026-11/*.parquet
+    files_per_model: 2    # 22 files (~50 GB), two per editing model, spread over that model's files
+    paired_source: true   # also index and store each edit's source photo as a real row "<row_id>#source"
+    targets:
+      lineage_cap: null
+      string_cap: 600     # per editing model; make_splits splits the sources in two halves, so ~300 per model
+                          # reach the test set and the other half's source photos become unknown-real exposure
+      real_caps: {}
+      real_default_cap: 0
+      unmapped_cap: 600
+      exclude_cap: 0

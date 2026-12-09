@@ -9,6 +9,7 @@ Writes (small, committed):
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 import pyarrow.dataset as ds
 
@@ -19,11 +20,15 @@ COLUMNS = ["row_id", "label", "lineage", "model", "eligible", "kept", "header_ok
            "jpeg_quality", "has_exif", "skip_reason"]
 
 
-def load_index(pool: str, columns: list[str] = COLUMNS, remap: bool = True):
+def load_index(pool: str, columns: list[str] = COLUMNS, remap: bool = True, root: Path | str | None = None,
+               filter=None):
     """Read a pool's index. With `remap`, `lineage` comes from the current taxonomy CSV rather than the value
     stored at ETL time, so strings mapped after a shard was processed (e.g. kling-video in Pass A) are counted
-    correctly. Every reader of the index (census, make_splits) should use this."""
-    df = ds.dataset(paths.index_dir(pool), format="parquet").to_table(columns=columns).to_pandas()
+    correctly. Every reader of the index (census, make_splits, analysis) should use this.
+
+    root:   data root holding index/<pool>/ (default OF_DATA), e.g. a mock or synthetic store.
+    filter: optional pyarrow expression applied while reading, e.g. ds.field("view_off") >= 0 (stored images)."""
+    df = ds.dataset(paths.index_dir(pool, root), format="parquet").to_table(columns=columns, filter=filter).to_pandas()
     if remap and {"label", "model", "lineage"} <= set(df.columns):
         tax = load_taxonomy(paths.TAXONOMY_CSV)
         pairs = df[["label", "model"]].drop_duplicates()

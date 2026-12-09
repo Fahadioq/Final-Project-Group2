@@ -2,13 +2,15 @@
 # Lineages and styles come from taxonomy/generator_taxonomy.csv; counts from results/census_core_train.csv.
 pool: core_train
 
-# Training families for E0/E1/E2: each has >= 8k kept fakes after removing test-only strings.
+# Training families for every split: each has >= 8k kept fakes after removing test-only strings.
 train_lineages: [sd12, sdxl, sd35, flux1, flux2, proprietary, video]
 
 # Scored in every run, never trained on: not in any training pool, dev set, or outlier-exposure set.
-#   other_dit: anima-* is 45% of it and anime-only; without anima it is 5.7k images from two unrelated
-#              DiTs with different autoencoders (HiDream shares FLUX.1-schnell's VAE).
-test_only_lineages: [other_dit]
+#   other_dit:    anima-* is 45% of it and anime-only; without anima it is 5.7k images from two unrelated
+#                 DiTs with different autoencoders (HiDream shares FLUX.1-schnell's VAE).
+#   wild:         reddit/test fakes (generator unknown)
+#   unknown_arch: supplement generators whose architecture is not checked yet (taxonomy status `verify`)
+test_only_lineages: [other_dit, wild, unknown_arch]
 
 # Taxonomy `style` values that are test-only in every lineage (SDXL anime fine-tunes and pony, ~2.4k images;
 # SDXL keeps ~8.6k for training).
@@ -17,12 +19,42 @@ test_only_styles: [anime, illustration]
 # Never used in training or evaluation.
 never_use_lineages: [exclude, unmapped]
 
-fakes_per_lineage: 8000   # per training family, trimmed by hash rank (E0, E1, E2)
+fakes_per_lineage: 8000   # per training family, trimmed by hash rank
+
+# The fixed real pool: as many reals as fakes, split evenly over these sources, the first by hash rank, so
+# every run's reals are a nested subset of the all-families baseline's.
+real_sources: [laion, pexels]
+
+# Dev: rows whose prompt hash (row_id when there is no prompt) falls below dev_frac, so a prompt's real and
+# fake images are never split between train and dev.
+dev_frac: 0.05
+
+# Attribution head (PLAN section 7, open-set attribution head).
+# Outlier exposure: per lineage, the smallest generators (by images in the 8k) whose combined share is closest
+# to holdback_frac become "unknown-generator". Never the largest; none in one-generator lineages (sd35).
+holdback_frac: 0.15
+# A generator is a known class only with at least this many train images, else it is unknown-generator too.
+# PLAN says 500, but SDXL's 8k fakes are spread over 18 generators of ~420 each, so 500 would leave one known
+# SDXL class and make ~85% of SDXL unknown-generator. 300 keeps every non-held-back generator known.
+min_class_images: 300
+
+# Evaluation sets: role "test:<pool>", each pool's kept rows trimmed to its caps in configs/etl_eval.yaml by
+# hash rank, without never_use_lineages. Pools whose index does not exist yet are skipped with a warning.
+eval_pools: [core_validation, core_test, reddit_test, supplement_t2i, supplement_edit]
+
+# supplement_edit pairs each edit with the real photo it was edited from. Photos are split by a hash of their
+# sha256: below edit_test_frac, the photos and their edits form the test set; above it, the photos from
+# aux_real_sources are "unknown-real" exposure (role train, bce_mask False: attribution head only) and their
+# edits are unused. LAION photos are left out of exposure: they are the same population as the laion class.
+edit_pool: supplement_edit
+edit_test_frac: 0.5
+aux_real_sources: [coco-2017-train, yfcc15m, ffhq]
+aux_reals_max: 4000
 
 # Extra runs that override the defaults above; each becomes splits/<experiment>/<name>.parquet.
 extra_runs:
-  sdxl_anime:               # E1 style ablation (PLAN section 7)
-    experiment: E1
+  sdxl_with_anime:          # style ablation of the single-family SDXL run (PLAN section 7)
+    experiment: single_family
     train_lineages: [sdxl]
     test_only_styles: []    # SDXL anime and illustration strings train like any other (~1.8k of the 8k)
-    compare_with: sdxl      # the main E1 SDXL run: same fake count, reals, and seed
+    compare_with: sdxl      # single_family/sdxl: same fake count, reals, and seed
