@@ -239,7 +239,7 @@ def metric_for(set_name: str, part: pd.DataFrame) -> tuple[str, str]:
 
 def stamp(fig: plt.Figure, inp: Inputs, note: str = "", provisional: bool = False, extra_flag: str = "") -> None:
     n = int(inp.cat["ready"].sum()) if len(inp.cat) else 0
-    foot = f"{n} queue-confirmed runs · generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC"
+    foot = f"{n} queue-confirmed runs | generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC"
     width = int(fig.get_figwidth() * 17)          # characters per line at 7 pt
     if note:
         foot = textwrap.fill(note, width) + "\n" + foot
@@ -257,7 +257,7 @@ def stamp(fig: plt.Figure, inp: Inputs, note: str = "", provisional: bool = Fals
         flags.append(extra_flag)
     if flags:
         y = getattr(fig, "_flag_y", 1.0 + HEADER_IN["title"] / fig.get_figheight())
-        fig.text(0.01, y, " · ".join(flags), ha="left", va="bottom", fontsize=8, color="#a81d1e", weight="bold")
+        fig.text(0.01, y, " | ".join(flags), ha="left", va="bottom", fontsize=8, color="#a81d1e", weight="bold")
 
 
 def header(fig: plt.Figure, title: str, axes=None) -> None:
@@ -307,7 +307,7 @@ def heatmap(ax, mat: pd.DataFrame, cmap, vmin, vmax, fmt="{:.2f}", outline=None)
     im = ax.imshow(shown, cmap=cm, vmin=vmin, vmax=vmax, aspect="auto")
     for (i, j), v in np.ndenumerate(vals):
         if np.isnan(v):
-            ax.text(j, i, "–", ha="center", va="center", fontsize=7, color=INK2)
+            ax.text(j, i, "-", ha="center", va="center", fontsize=7, color=INK2)
         else:
             rgba = cm((v - vmin) / (vmax - vmin) if vmax > vmin else 0.5)
             light = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2] > 0.55
@@ -354,7 +354,7 @@ def fig_e0_baseline(inp: Inputs) -> Result:
             errs[name] = p[f"{metric}_sd"].tolist()
         bars(ax, groups, series, errs, ylabel=label)
         ax.set_title(s)
-    header(fig, "E0 baseline: per-lineage detection (mean ± sd over seeds)", axes)
+    header(fig, "E0 baseline: per-lineage detection (mean +/- sd over seeds)", axes)
     missing = [b for b in ("resnet50", "convnext_tiny") if b not in backbones]
     stamp(fig, inp, "Balanced per lineage: each lineage's fakes vs an equal number of the set's reals."
           + (f" Missing backbone: {missing}." if missing else ""))
@@ -384,7 +384,7 @@ def fig_e1_transfer(inp: Inputs) -> Result:
     ax.set_ylabel("trained on")
     header(fig, f"E1 transfer matrix ({inp.set_name}, {'/'.join(PRIMARY)})")
     pend = [f for f in FAMILIES if f not in set(part["train_family"])]
-    stamp(fig, inp, "Outlined: the training family's own lineage. Grey '–': run pending or lineage not in the set."
+    stamp(fig, inp, "Outlined: the training family's own lineage. Grey '-': run pending or lineage not in the set."
           + (f" Pending training families: {pend}." if pend else ""))
     lin = variant_rows(inp.lineage)
     runs = sorted(lin.loc[lin["experiment"].isin(["single_family", "baseline"]) & lin["family"].isin(["all_families",
@@ -409,7 +409,7 @@ def fig_e1_style(inp: Inputs) -> Result:
     ax.axvline(0, color=AXIS, lw=0.8)
     ax.grid(axis="x")
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("AUROC with anime/illustration data − without")
+    ax.set_xlabel("AUROC with anime/illustration data - without")
     header(fig, f"E1 SDXL style ablation, per SDXL generator ({inp.set_name})")
     stamp(fig, inp, "[style] from taxonomy/generator_taxonomy.csv. One seed per run (s0).")
     sf = variant_rows(inp.generator)
@@ -481,12 +481,12 @@ def fig_e2_gap_heatmap(inp: Inputs) -> Result:
     outline = [(i, j) for i, r in enumerate(mat.index) for j, c in enumerate(mat.columns) if r == c]
     fig, ax = plt.subplots(figsize=(1.0 + 0.62 * mat.shape[1], 1.0 + 0.42 * mat.shape[0]))
     im = heatmap(ax, mat, DIV, -lim, lim, fmt="{:+.2f}", outline=outline)
-    fig.colorbar(im, ax=ax, shrink=0.8, label="AUROC gap (baseline − left out)")
+    fig.colorbar(im, ax=ax, shrink=0.8, label="AUROC gap (baseline - left out)")
     ax.set_xlabel("test lineage")
     ax.set_ylabel("left out of training")
     header(fig, f"E2 AUROC gap per test lineage ({inp.set_name}, {'/'.join(PRIMARY)})")
     stamp(fig, inp, "Red: worse without the family. Outlined: the held-out lineage itself. "
-          "Grey '–': no matching baseline seed or run pending.")
+          "Grey '-': no matching baseline seed or run pending.")
     pend = [f for f in FAMILIES if f not in set(part.dropna(subset=["gap_auroc"])["held_out"])]
     return Result("partial" if pend else "drawn", f"pending: {pend}" if pend else "every family", fig,
                   _paired_runs(inp, set_name=inp.set_name))
@@ -509,7 +509,7 @@ def fig_e2_flux2(inp: Inputs, family: str = "flux2") -> Result:
                                  "FLUX.2 left out": t["loo"].tolist()}, ylabel="AUROC / detection rate on FLUX.2 fakes")
     for i, (b, lo, s) in enumerate(zip(t["base"], t["loo"], t["seeds"])):
         if pd.notna(b) and pd.notna(lo):
-            ax.text(i, max(b, lo) + 0.02, f"{b:.2f} → {lo:.2f}", ha="center", fontsize=7.5)
+            ax.text(i, max(b, lo) + 0.02, f"{b:.2f} -> {lo:.2f}", ha="center", fontsize=7.5)
     ax.set_xticks(range(len(t)), [f"{a}\n({s})" for a, s in zip(t["set"], t["seeds"])], rotation=0, ha="center",
                   fontsize=8)
     ax.set_ylim(0, 1.12)
@@ -655,7 +655,7 @@ def fig_e4_jpeg(inp: Inputs) -> Result:
     axes[0].set_ylabel("AUROC")
     axes[len(lins) // 2].set_xlabel("JPEG quality (every image)")
     header(fig, f"E4 JPEG robustness per lineage ({inp.set_name}, seed 0)", axes)
-    stamp(fig, inp, "Dataset resize robustness (C ×0.75/×0.5) was cancelled." + (f" Pending: {pending}." if pending else ""))
+    stamp(fig, inp, "Dataset resize robustness (C x0.75/x0.5) was cancelled." + (f" Pending: {pending}." if pending else ""))
     sets_of = allt.groupby("run_id")["set"].agg(set)
     lacking = [f"{rid} robustness: no {inp.set_name}@jpeg{q}" for rid in inp.robustness_done()
                if rid in sets_of.index for q in JPEG_QUALITIES if f"{inp.set_name}@jpeg{q}" not in sets_of[rid]]
@@ -703,7 +703,7 @@ def fig_e5_open_set(inp: Inputs) -> Result:
     ax.axhline(0.5, color=AXIS, lw=0.8, ls="--")
     ax.set_xticks(range(len(FAMILIES)), [f"{f}\n({s})" if isinstance(s, str) else f for f, s in zip(FAMILIES, seeds)],
                   rotation=0, ha="center", fontsize=8)
-    header(fig, f"EXPLORATORY · E5 open set: does the unknown-generator score flag the held-out family? "
+    header(fig, f"EXPLORATORY | E5 open set: does the unknown-generator score flag the held-out family? "
            f"({inp.set_name})")
     stamp(fig, inp, "Exploratory: this protocol (AUROC of p_unknown_gen, held-out family's fakes as positives vs fakes of "
           "the families the run trained on) is not yet confirmed by the Modeling role; not a reported result. "
@@ -983,7 +983,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--allow-unlogged", action="store_true", help="accept complete runs missing from queue.log")
     args = ap.parse_args(argv)
     if args.allow_unlogged or args.no_queue:
-        args.watermark = " · ".join(filter(None, [args.watermark, "NOT QUEUE-CONFIRMED"]))
+        args.watermark = " | ".join(filter(None, [args.watermark, "NOT QUEUE-CONFIRMED"]))
         print("WARNING: runs not confirmed by queue.log may be included; every figure is stamped NOT QUEUE-CONFIRMED")
 
     root = Path(args.data_root).expanduser() if args.data_root else paths.OF_DATA

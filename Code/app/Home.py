@@ -45,5 +45,5 @@ if run_dir is not None:
     c4.metric("Threshold tau", f"{card['tau']:.3f}" if isinstance(card.get("tau"), (int, float)) else "?")
     c5.metric("Checkpoint", "yes" if U.has_checkpoint(run_dir) else "no")
     auroc = metrics.get("dev_auroc")
-    st.caption(f"`{run_dir}` · status: {info['status']} · head: {info.get('head', '?')} · dev AUROC "
+    st.caption(f"`{run_dir}` | status: {info['status']} | head: {info.get('head', '?')} | dev AUROC "
                + (f"{auroc:.4f}" if isinstance(auroc, (int, float)) else "n/a"))
