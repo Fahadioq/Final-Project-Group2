@@ -22,13 +22,14 @@ every stop/start). Never commit images, crops, or checkpoints: the data is CC BY
 | 8 | `bash Code/scripts/gpu_run.sh python Code/train.py --split <split.parquet> --run-id <name>` | ready | Train (queued behind the shared GPU lock); settings in `configs/train_base.yaml`, override with `--set key=value`; `--standin` checks the pipeline on synthetic data |
 | 9 | `python Code/evaluate.py --run <run_dir> --split <split.parquet>` | ready | Scores every `test:<set>` role into the run's `preds.parquet`; `--jpeg Q ...` adds `<set>@jpeg<Q>` (E4), `--jpeg-fakes Q ...` adds `<set>@fakejpeg<Q>` (E3 format flip) |
 | 10 | `cd Code && python -m analysis.metrics --run <run_dir>` | partial | Per-generator and per-lineage metrics; metadata baseline, transfer matrix and figures pending |
+| 10b | `python Code/inference.py --run <run_dir> <image> ...` | ready | Score image files with a trained run; the app uses `inference.load(run_dir).predict(pil_image)` |
 | 11 | `cd Code && streamlit run app/Home.py` | partial | Streamlit app skeleton; live inference pending |
 
 ETL controls: stop gracefully with `touch ~/of_data/manifests/STOP` (delete the file before resuming);
 resume by re-running the same command; check progress with `tail -f ~/of_data/logs/etl_*.log`;
 `--dry-run` prints the current per-bucket thresholds (for an evaluation pool: its plan, without saving it).
 
-Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), `python -m tests.test_evaluate` (evaluation), `python -m tests.test_analysis` (Analysis), and `python -m tests.test_app` (App).
+Tests: `cd Code && ~/dl-venv/bin/python -m tests.test_etl` (Data), `python -m tests.test_data` (Modeling data path), `python -m tests.test_models` (two-head detector), `python -m tests.test_train` (training and run directories), `python -m tests.test_evaluate` (evaluation), `python -m tests.test_inference` (inference API), `python -m tests.test_analysis` (Analysis), and `python -m tests.test_app` (App).
 Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) or `--split <split.parquet>` (real views).
 
 ## Layout and ownership
@@ -42,7 +43,7 @@ Loader benchmark: `cd Code && python -m data.memmap_dataset` (synthetic store) o
 | `scripts/` | Data | `mount_nvme.sh`, `run_etl.sh`, `stage_data.sh`, `gpu_run.sh` |
 | `data/`, `models/`, `train.py`, `evaluate.py`, `inference.py` | Modeling | loader (`memmap_dataset.py`), GPU augmentation (`gpu_aug.py`), synthetic stand-in store for testing (`standin.py`), backbones, two-head model (`models/`), training (`train.py`, `configs/train_base.yaml`), run directories and shared prediction code (`models/runs.py`), evaluation, inference API |
 | `analysis/`, `app/` | Analysis & App | metrics, shortcut baseline, transfer matrix, figures, mock runs, Streamlit app |
-| `tests/` | each role, its own files | `test_etl.py`, `test_data.py`, `test_models.py`, `test_train.py`, `test_evaluate.py`, `test_analysis.py`, `test_app.py` |
+| `tests/` | each role, its own files | `test_etl.py`, `test_data.py`, `test_models.py`, `test_train.py`, `test_evaluate.py`, `test_inference.py`, `test_analysis.py`, `test_app.py` |
 
 ## Data on disk
 
