@@ -40,7 +40,8 @@ evaluation, inference and the run queue; Fahad Aloqayli (Analysis and App) the m
 baseline, the transfer matrices, the figures and the Streamlit app. I had the *Data* role: streaming the
 dataset, choosing which images to keep, storing them as fixed-size crops, mapping generators to families, and
 writing the split files. All of the runs trained and tested on those files, and each run is named after its split
-(e.g. `baseline_all_families_resnet50_s0`).
+(e.g. `baseline_all_families_resnet50_s0`). 
+Additionally, I created the plan and acted as an overarching manager, reviewing their work as it came in. 
 
 = Methods
 
@@ -64,13 +65,8 @@ downscales images above 2 megapixels by $s = sqrt(10^6 \/ (W H))$ and then cente
 short-side resize (R, like the OpenFake paper) are stored for comparison.
 
 *JPEG quality from headers.* For every row I parsed the header without decoding: format, size, subsampling,
-EXIF, and the JPEG quality, which files do not store. IJG-based encoders @ijg_libjpeg scale the standard
-luminance table @itu_t81 to $T_Q = "clip"(floor((T_"std" S(Q) + 50) \/ 100), 1, 255)$ with $S(Q) = 5000 \/ Q$
-below 50 and $200 - 2Q$ above, so I estimate
-
-$ hat(Q) = op("arg min", limits: #true)_(Q in {1, ..., 100}) sum_(i=1)^64 abs(tilde(T)_"obs" [i] - tilde(T)_Q [i]) $ <eq-jpeg>
-
-on sorted tables $tilde(T)$; on Pillow-encoded tests it is within 2 of the true quality.
+EXIF, and the JPEG quality, which files do not store, so I matched each file's luminance table to the IJG
+@ijg_libjpeg scalings of the standard table @itu_t81.
 
 *Splits.* Each training family contributes its 8,000 lowest-$u$ fakes; reals are matched in number, half LAION
 and half Pexels, also by hash rank, so every run's reals are a subset of the baseline's. The development set is
@@ -115,7 +111,7 @@ group used to choose seven training families, and the evaluation-pool ETL. In th
 edited image comes with the real photo it was edited from; I store each photo as a separate real image. Finally,
 `make_splits.py` writes 16 split files: `baseline/all_families`, `single_family/<family>` (plus
 `sdxl_with_anime`, a style ablation checked to share its reals with `single_family/sdxl`) and
-`leave_one_out/without_<family>`. Nine tests cover the JPEG estimate, the views, the selection math, a
+`leave_one_out/without_<family>`. Nine tests cover the JPEG quality, the views, the selection math, a
 synthetic end-to-end shard and the split invariants; the Modeling loader reads the real split files.
 
 = Results <sec-results>
