@@ -408,7 +408,7 @@
 
 // ---------------------------------------------------------------------------------------------------------
 // 15. Backup, if the live demo is unavailable
-#slide[Demo backup: a real photo, called fake][
+#slide[Demo backup: a fake photo, called fake][
   #grid(columns: (1.75fr, 1fr), column-gutter: 1.2em,
     image(fig("app_detect.png"), width: 100%),
     [
