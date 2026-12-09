@@ -475,9 +475,9 @@ def figure_badge(status: str, preliminary: bool, stale: bool = False) -> tuple[s
     level, text = FIGURE_STATUS.get(status, ("warning", f"Unrecognised status {status!r}"))
     if preliminary and status not in ("pending", "error"):
         level = "error" if level == "error" else "warning"
-        text = "PRELIMINARY (training still running) · " + text
+        text = "PRELIMINARY (training still running) | " + text
     if stale:
-        level, text = "error", "OUT OF DATE (rerun analysis.figures) · " + text
+        level, text = "error", "OUT OF DATE (rerun analysis.figures) | " + text
     return level, text
 
 

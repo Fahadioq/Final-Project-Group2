@@ -1,17 +1,17 @@
 # Final validation, results workflow and limitations (Analysis & App)
 
-## Execution record (Dec 7–8, 2026)
+## Execution record (Dec 7-8, 2026)
 
 The code at `d4e0dc5` (`analysis/results`) was deployed to AWS and executed:
 
 * Training queue: **68 of 68 runs and 8 of 8 robustness passes** finished (`queue.log` ends with `ALL DONE`).
 * `analysis.metrics --all`, `analysis.shortcut_baseline --evaluate-only`, `analysis.transfer_matrix` and
   `analysis.figures` ran on the finished runs.
-* **105 automated tests** passed on AWS (§3).
-* The app ran on the GPU (§5); Detect, Shortcut lens, Stress test and Results were tested by hand (§6).
-* Added afterwards, the same evening: `analysis.attribution` (§4a, E5 attribution and open set) ran on the same 68
+* **105 automated tests** passed on AWS (section 3).
+* The app ran on the GPU (section 5); Detect, Shortcut lens, Stress test and Results were tested by hand (section 6).
+* Added afterwards, the same evening: `analysis.attribution` (section 4a, E5 attribution and open set) ran on the same 68
   runs, then again after the undefined-metric fix; its 6 tests passed on AWS, 0 failed checks. The corrected outputs
-  are committed in [`results/attribution/`](../results/attribution/) (validation in §4a).
+  are committed in [`results/attribution/`](../results/attribution/) (validation in section 4a).
 
 The outputs that are committed, with each figure's status and the metadata row-coverage check as verified from the
 committed files, are listed in [`results/README.md`](../results/README.md). Which findings go into the report and the
@@ -24,51 +24,51 @@ the science.
 
 ## 1. Review against PLAN.md
 
-Legend: **Completed**: implemented, tested and executed on the finished runs (Dec 7–8). **Implemented** (metrics,
+Legend: **Completed**: implemented, tested and executed on the finished runs (Dec 7-8). **Implemented** (metrics,
 figures and app features): built, tested, and used in that execution. **Pending**: planned, waiting on an input
 or a decision. **Cancelled**: dropped by team decision. **Exploratory**: implemented, but not a reported result
 until its protocol is confirmed. **Not implemented**: in PLAN.md, not built (no time; listed so the report does not
 claim it).
 
-### Experiments (PLAN §7)
+### Experiments (PLAN section 7)
 
 | ID | PLAN.md | Runs queued (`scripts/run_experiments.sh`) | Analysis and figures | Status |
 |---|---|---|---|---|
-| E0 | In-distribution baseline; ResNet-50 × 3 seeds, ConvNeXt-T × 3 seeds | 6 runs | `transfer_matrix.csv` (baseline rows), `e0_baseline_per_lineage`, `architecture` | Completed. The comparison with the paper's SwinV2 numbers is written by hand in the report |
+| E0 | In-distribution baseline; ResNet-50 x 3 seeds, ConvNeXt-T x 3 seeds | 6 runs | `transfer_matrix.csv` (baseline rows), `e0_baseline_per_lineage`, `architecture` | Completed. The comparison with the paper's SwinV2 numbers is written by hand in the report |
 | E1 | Train on one lineage, score every lineage | 7 families + `sdxl_with_anime` style ablation, seed 0 | `transfer_matrix.csv`, `transfer_<metric>_<variant>.csv`, `e1_transfer_auroc`, `style_ablation.csv`, `e1_style_ablation` | Completed |
 | E2 | Leave one lineage out; 3 seeds ResNet-50 + 1 ConvNeXt-T | 21 + 7 runs | `loo_gaps.csv`, `loo_held_out.csv` (matching seeds only), `e2_loo_held_out`, `e2_loo_gap_heatmap`, `e2_flux2` | Completed |
 | E3.1 | Metadata-only classifier | classifier trained (scikit-learn 1.9.0) | `--evaluate-only` on the CNN baseline's exact test rows; `e3_metadata_vs_cnn` (row ids checked), `e3_metadata_importance` | Completed. Reported as "not comparable (shared rows only)" if row ids differ; see `results/README.md` for the verified coverage |
 | E3.2 | Pixel protocols C+FE, N, R for E0 and E2 | seed 0: baseline + 7 LOO per protocol | `e3_protocols` | Completed. Optional plain C (no FE) not queued |
 | E3.3 format flip | JPEG on fakes only | `@fakejpeg75` on baseline s0 + 7 LOO s0 | `e3_flip_tests` | Completed. Q is fixed at 75 (LAION reals' median), not matched per image |
 | E3.3 size flip | Density-cap **reals** only; watch false positives | not in the queue | none | **Pending**: needs Modeling to add the sets and confirm their name. The current flip figure plots fake detection rates, so a reals-side flip also needs a false-positive panel |
-| E4 JPEG | Q ∈ {none, 95, 85, 75, 60, 50} on E0/E2 models | baseline s0 + 7 LOO s0 | `e4_jpeg_robustness` | Completed |
-| E4 resize | Stored C×0.75 / C×0.5 views | — | none (the app's downscale slider is a one-image demonstration) | **Cancelled**: the views were not prepared |
-| E5 binary ablation | Binary-only head for E0 (3 seeds) and E2 (1 per lineage) | 3 + 7 runs | `e5_binary_vs_two_head` (balanced per lineage); `head_ablation_pooled.csv` (pooled, `analysis.attribution`, §4a) | Completed: figure, and pooled table in `results/attribution/` |
-| E5 open set | Macro-F1, unknown-detection AUROC vs max-softmax/energy, lineage-level attribution accuracy, head consistency | (head trained in every run) | `e5_open_set`: AUROC of `p_unknown_gen`, held-out-family fakes vs seen-family fakes. `analysis.attribution` (§4a): exact / family accuracy, macro-F1, routing and AUROC (`p_unknown_gen` and max-softmax) per fake group, unknown-real routing, head consistency, and the E5 quick-check script's tables recomputed | `e5_open_set` **exploratory** until Modeling confirms the protocol. `analysis.attribution` **completed** (68 runs, 0 failed checks; every number of the E5 quick-check script reproduced; outputs in `results/attribution/`, §4a). Energy baseline **not computable** (logits were not saved); open-set ROC **not implemented** |
-| E6 (a) | Forward in time: every model on the v2.1 supplements | scored when the split files hold `test:supplement_*` roles | supplement sets appear in every table and figure that has them (fake-only sets as detection rate at τ) | Completed for the supplement sets present in the split files |
-| E6 (b) | Release-date cutoffs (stretch) | — | none | **Not implemented** |
-| Transfer predictors | Spearman correlation of E1 transfer with shared autoencoder, denoiser, access, release-date gap | — | `architecture` is descriptive only | **Not implemented**; the taxonomy's autoencoder entries are still marked "verify" |
+| E4 JPEG | Q in {none, 95, 85, 75, 60, 50} on E0/E2 models | baseline s0 + 7 LOO s0 | `e4_jpeg_robustness` | Completed |
+| E4 resize | Stored C x0.75 / C x0.5 views | - | none (the app's downscale slider is a one-image demonstration) | **Cancelled**: the views were not prepared |
+| E5 binary ablation | Binary-only head for E0 (3 seeds) and E2 (1 per lineage) | 3 + 7 runs | `e5_binary_vs_two_head` (balanced per lineage); `head_ablation_pooled.csv` (pooled, `analysis.attribution`, section 4a) | Completed: figure, and pooled table in `results/attribution/` |
+| E5 open set | Macro-F1, unknown-detection AUROC vs max-softmax/energy, lineage-level attribution accuracy, head consistency | (head trained in every run) | `e5_open_set`: AUROC of `p_unknown_gen`, held-out-family fakes vs seen-family fakes. `analysis.attribution` (section 4a): exact / family accuracy, macro-F1, routing and AUROC (`p_unknown_gen` and max-softmax) per fake group, unknown-real routing, head consistency, and the E5 quick-check script's tables recomputed | `e5_open_set` **exploratory** until Modeling confirms the protocol. `analysis.attribution` **completed** (68 runs, 0 failed checks; every number of the E5 quick-check script reproduced; outputs in `results/attribution/`, section 4a). Energy baseline **not computable** (logits were not saved); open-set ROC **not implemented** |
+| E6 (a) | Forward in time: every model on the v2.1 supplements | scored when the split files hold `test:supplement_*` roles | supplement sets appear in every table and figure that has them (fake-only sets as detection rate at tau) | Completed for the supplement sets present in the split files |
+| E6 (b) | Release-date cutoffs (stretch) | - | none | **Not implemented** |
+| Transfer predictors | Spearman correlation of E1 transfer with shared autoencoder, denoiser, access, release-date gap | - | `architecture` is descriptive only | **Not implemented**; the taxonomy's autoencoder entries are still marked "verify" |
 
 Planned run count: 68 training runs + 8 robustness passes = 76 entries, all finished (`missing_runs.csv` lists
 each with its status).
 
-### Metrics and figures (PLAN §9)
+### Metrics and figures (PLAN section 9)
 
 | PLAN.md | Where | Status |
 |---|---|---|
-| Per-generator F1 at dev τ, AUROC, TPR at 5% FPR, balanced accuracy, 95% bootstrap CIs (1,000) | `analysis/metrics.py`, balanced per group | Implemented |
-| Oracle-τ F1; ΔF1 and ΔAUROC gaps | `oracle_f1`; `loo_gaps.csv` (`gap_*`) | Implemented |
-| Mean ± sd over 3 seeds; E1 one seed with CIs | `seed_summary`; single-seed rows keep CIs | Implemented |
+| Per-generator F1 at dev tau, AUROC, TPR at 5% FPR, balanced accuracy, 95% bootstrap CIs (1,000) | `analysis/metrics.py`, balanced per group | Implemented |
+| Oracle-tau F1; delta F1 and delta AUROC gaps | `oracle_f1`; `loo_gaps.csv` (`gap_*`) | Implemented |
+| Mean +/- sd over 3 seeds; E1 one seed with CIs | `seed_summary`; single-seed rows keep CIs | Implemented |
 | Transfer heatmap, metadata table, flip-test bars, JPEG curves | `e1_transfer_auroc`, `metadata_*.csv`, `e3_flip_tests`, `e4_jpeg_robustness` | Implemented (flip: format only; curves: JPEG only) |
 | LOLO gap bars by protocol | `e3_protocols` shows held-out AUROC per protocol, `e2_loo_held_out` shows the gaps for C+FE | Partly: the gap per protocol is in `loo_gaps.csv`, not drawn |
-| Open-set ROC | — | Not implemented (exploratory AUROC bars only) |
-| Performance vs release date | — | Not implemented |
+| Open-set ROC | - | Not implemented (exploratory AUROC bars only) |
+| Performance vs release date | - | Not implemented |
 
-### App (PLAN §13)
+### App (PLAN section 13)
 
 | PLAN.md | Status |
 |---|---|
-| Detect: p(fake) against τ; top generators; P(unknown-generator), P(unknown-real); optional Grad-CAM | Implemented with the run's own checkpoint, view, crop and τ. Shows the top 3 classes (inference's default) without their lineages, P(unknown-generator) captioned as exploratory, no P(unknown-real) and no Grad-CAM |
+| Detect: p(fake) against tau; top generators; P(unknown-generator), P(unknown-real); optional Grad-CAM | Implemented with the run's own checkpoint, view, crop and tau. Shows the top 3 classes (inference's default) without their lineages, P(unknown-generator) captioned as exploratory, no P(unknown-real) and no Grad-CAM |
 | Shortcut lens: header features, metadata verdict beside the CNN's | Implemented (unchanged from the Shortcut Lens branch) |
 | Stress test: JPEG and downscale sliders, live re-prediction, p(fake) along the slider | Implemented; the curve is for the E4 JPEG qualities, the downscale slider gives one prediction (no curve) |
 | Results: transfer matrix, LOLO gaps, flip tests, robustness, open set, per-generator table | Implemented from `~/of_data/analysis` (figures, summary tables, per-run tables) and committed `results/`; each item labelled complete, partial, preliminary, exploratory, provisional or OUT OF DATE |
@@ -77,13 +77,13 @@ each with its status).
 
 ### Deviations from PLAN.md
 
-* Resize robustness (C×0.75 / C×0.5) cancelled; the size flip is not queued yet.
+* Resize robustness (C x0.75 / C x0.5) cancelled; the size flip is not queued yet.
 * The format flip uses one quality (75) for every fake.
 * E3 protocols, E1, the LOO binary ablation and the LOO ConvNeXt-T runs use seed 0 only (as PLAN.md allows for
   E1 and the ablations).
-* The app runs the CNN on the CPU by default while training holds the GPU, and on the GPU after training (§5).
+* The app runs the CNN on the CPU by default while training holds the GPU, and on the GPU after training (section 5).
 * `~/app-venv` gets PyTorch, torchvision and timm from `~/dl-venv` through `PYTHONPATH` instead of its own copies
-  (§2), so neither venv was changed.
+  (section 2), so neither venv was changed.
 * Run ids follow `<split>_<backbone>_s<seed>[_binary|_viewN|_viewR]`; runs renamed after training keep their old
   id inside `model_card.json`, and the analysis and the app use the directory name.
 
@@ -93,8 +93,8 @@ The AWS copy is `~/work/fahad/Final-Project-Group2/Code` (Fahad's own folder; ne
 `~/of_data`. Python: `~/dl-venv` for analysis and tests, the **existing** `~/app-venv` for the app. Nothing below
 recreates either venv, installs packages or touches `~/of_data/runs`.
 
-1. On the Mac, with `analysis/results` checked out at the commit to deploy, upload `Code/` with **Tools →
-   Deployment → Upload to** (the existing mapping).
+1. On the Mac, with `analysis/results` checked out at the commit to deploy, upload `Code/` with **Tools ->
+   Deployment -> Upload to** (the existing mapping).
 2. Check the upload is complete: both commands must print the same hash.
    ```bash
    # Mac
@@ -111,11 +111,11 @@ recreates either venv, installs packages or touches `~/of_data/runs`.
    ```
    Expected: dl-venv torch 2.13.0, timm 1.0.31, scikit-learn 1.9.0, pandas 3.0.5, pyarrow 25.0.0. With
    `APP_PYTHONPATH`, Streamlit, scikit-learn and pyarrow (26.x) must resolve from `app-venv`, and torch, torchvision
-   and timm from `dl-venv` (the printed file paths show which). The app uses exactly this `PYTHONPATH` (§5).
+   and timm from `dl-venv` (the printed file paths show which). The app uses exactly this `PYTHONPATH` (section 5).
 
 ## 3. Validate on AWS
 
-Executed on Dec 7–8: **105 tests passed**. If anything else uses the GPU, keep the tests on the CPU
+Executed on Dec 7-8: **105 tests passed**. If anything else uses the GPU, keep the tests on the CPU
 (`CUDA_VISIBLE_DEVICES=""`, so no test grabs the GPU outside the shared lock) and under `nice`.
 
 ```bash
@@ -131,12 +131,12 @@ unset CUDA_VISIBLE_DEVICES
 ```
 
 Expected: 9, 17, 13, 11, "15 tests passed, 0 skipped", 5, 3 and 32 tests passed (105). `test_app` and `test_inference`
-train tiny CPU models; they take a few minutes and about 1–2 GB of RAM.
+train tiny CPU models; they take a few minutes and about 1-2 GB of RAM.
 
 Added on Dec 8, after that execution: `nice -n 10 ~/dl-venv/bin/python -m tests.test_attribution` (6 tests; synthetic
 store built with `etl.make_splits.SplitBuilder`, including runs without an unknown-generator or unknown-real class).
 It passed locally with pandas 2.2.3 / scikit-learn 1.6.1 and with pandas 3.0.5 / scikit-learn 1.9.0, and on AWS
-(6 tests passed) before the corrected execution of §4a.
+(6 tests passed) before the corrected execution of section 4a.
 
 ## 4. Generate the research results
 
@@ -154,7 +154,7 @@ nice -n 10 ~/dl-venv/bin/python -m analysis.figures --pdf                    # f
 Order matters: per-run metrics, then the cross-run tables, then the figures. Rerun all of them whenever runs
 finish; the app marks older tables and figures OUT OF DATE. `--evaluate-only` needs rerunning only if the split
 files or the taxonomy change. Rough CPU time: about 1 minute per run and 5 per robustness run for `metrics`
-(≈1.5 h for all 76 entries the first time, then only new runs), a few minutes for each of the other steps.
+(~1.5 h for all 76 entries the first time, then only new runs), a few minutes for each of the other steps.
 
 **Before quoting any number** (the report and the slides):
 
@@ -200,7 +200,7 @@ check) is a `warning`.
 
 | Group | Meaning | Genuinely unseen |
 |---|---|---|
-| `known_generator` | a known attribution class | — |
+| `known_generator` | a known attribution class | - |
 | `outlier_exposure` | held back as unknown-generator in training (`holdback_frac`) | no: trained with the unknown-generator target |
 | `small_class` | fewer than `min_class_images` train images, so trained as unknown-generator | no |
 | `held_out_family` | a training family the run did not train on (the left-out family in E2) | yes |
@@ -218,15 +218,15 @@ equals the class; also reported with the argmax over known generator classes onl
 class's taxonomy lineage equals the true one (an unknown or real prediction counts as wrong). Macro-F1 over the known
 generator classes present (and over all known classes, reals included). Routing: share predicted unknown-generator
 (fakes) or unknown-real (reals). Open-set AUROC: each unknown-generator population against the known-generator fakes,
-scored by `p_unknown_gen` and by 1 − max known-class probability (max-softmax baseline); `within_set` uses one
-evaluation set, `cross_set` pools core_validation + core_test. Head consistency: the binary decision `p_fake ≥ τ`
-against the attribution head's fake mass ≥ 0.5, and their rank correlation. **Pooled AUROC** = every row of a set,
+scored by `p_unknown_gen` and by 1 - max known-class probability (max-softmax baseline); `within_set` uses one
+evaluation set, `cross_set` pools core_validation + core_test. Head consistency: the binary decision `p_fake >= tau`
+against the attribution head's fake mass >= 0.5, and their rank correlation. **Pooled AUROC** = every row of a set,
 unbalanced; it is not the balanced per-lineage metric of `analysis.metrics` and the figures. Every metric is per run;
-`attribution_summary.csv` gives mean ± sd over seeds with the seeds used. A metric that cannot be defined (no
+`attribution_summary.csv` gives mean +/- sd over seeds with the seeds used. A metric that cannot be defined (no
 positives, no known-generator fakes in the set, a fake-only set) is empty with a `status` saying why. A run whose
 class list has no unknown-generator (or unknown-real) class cannot route anything there, so its routing shares, mean
 `p_unknown_gen` (`p_unknown_real`) and `p_unknown_gen` AUROCs are empty with status "run has no unknown-generator
-class" ("… unknown-real class"), never 0. On the real runs this applies to the E1 single-family `flux2` and `sd35`
+class" ("... unknown-real class"), never 0. On the real runs this applies to the E1 single-family `flux2` and `sd35`
 runs: their families have three and one generators, so `holdback` held none back and none was below
 `min_class_images`.
 
@@ -247,8 +247,8 @@ table 3 counts every unknown-generator fake as "unseen", including the outlier-e
 the model was trained to call unknown, and its AUROC pairs mostly core_test positives with core_validation negatives
 (core_test has no known-generator fakes); the `independent` column gives the separated and within-set versions.
 
-**Execution and validation (Dec 8).** First run at 23:49 UTC with `attribution.py` `e312169f…`; corrected
-rerun at 00:30 UTC (Dec 9) with `0b226e9b…` after the undefined-metric fix. The rerun is the one committed, in
+**Execution and validation (Dec 8).** First run at 23:49 UTC with `attribution.py` `e312169f...`; corrected
+rerun at 00:30 UTC (Dec 9) with `0b226e9b...` after the undefined-metric fix. The rerun is the one committed, in
 [`results/attribution/`](../results/attribution/), with `SHA256SUMS_aws.txt` computed on AWS (all 12 files verified
 after the download and again after the copy into the repository). Checked before committing:
 
@@ -258,29 +258,29 @@ after the download and again after the copy into the repository). Checked before
   `configs/splits.yaml` and the code hashes are recorded in `attribution_source.json`.
 * **Checks**: 340 (run, set) rows, all `ok`: no missing, extra, duplicate, label-mismatched or unindexed rows; class
   order, probability vectors, `p_unknown_*` columns and taxonomy correct; the pooled AUROC equals `metrics.json` to
-  within 3×10⁻¹⁶. The 11 baseline runs (both backbones, both heads, every seed, views N and R) share identical row
+  within 3e-16. The 11 baseline runs (both backbones, both heads, every seed, views N and R) share identical row
   populations on every set; every defined head-ablation row compares identical rows across heads and seeds.
 * **Groups**: outlier-exposure generators rebuilt with `holdback` agree with every split; no test fake falls
   outside a group; outlier-exposure generators all have training rows, genuinely unseen ones none.
 * **Aggregates**: the 10,766 summary rows were recomputed from the per-run tables with no mismatch.
-* **Quick-check script**: every number of its printed output (table 1: four sets × two heads; table 2: seven
-  families × two heads; table 3: both backbones, with 12,289 known and 11,898 unknown-class fakes) is reproduced in
+* **Quick-check script**: every number of its printed output (table 1: four sets x two heads; table 2: seven
+  families x two heads; table 3: both backbones, with 12,289 known and 11,898 unknown-class fakes) is reproduced in
   `e5_check_reconciliation.csv`.
 * **First run vs rerun**: 8 of the 11 tables byte-identical. The other three differ only in rows of the two runs
   without an unknown-generator class (`single_family_flux2_resnet50_s0`, `single_family_sd35_resnet50_s0`): 53 rows
-  of `attribution_groups.csv` (routing 0.0 → empty, status "partly unavailable"), the status text of 49 rows of
-  `open_set_auroc.csv`, and 57 rows of `attribution_summary.csv` (0.0 → "unavailable for every seed"). No finite
+  of `attribution_groups.csv` (routing 0.0 -> empty, status "partly unavailable"), the status text of 49 rows of
+  `open_set_auroc.csv`, and 57 rows of `attribution_summary.csv` (0.0 -> "unavailable for every seed"). No finite
   value changed anywhere. The first run's outputs are not committed.
 
 **Limits.** No energy baseline: the runs saved softmax probabilities, not logits, so it needs a new GPU scoring
 pass (not planned). The max-softmax baseline uses the same head, which was itself trained with outlier exposure.
 Reals routed to unknown-real cover only the real sources in the evaluation sets (core_validation's reals are LAION
 and Pexels, both known classes). The E2 binary ablation and the ConvNeXt-T LOO runs have seed 0 only. Rules for
-quoting these numbers are those of §4; whether the open-set results leave "exploratory" is Modeling's call.
+quoting these numbers are those of section 4; whether the open-set results leave "exploratory" is Modeling's call.
 
 ## 5. Run the app on AWS
 
-The command used on Dec 7–8 (GPU, after training finished):
+The command used on Dec 7-8 (GPU, after training finished):
 
 ```bash
 cd ~/work/fahad/Final-Project-Group2/Code
@@ -297,39 +297,39 @@ the professor's remark that a model running on the CPU gets zero.
 
 ## 6. App testing checklist
 
-Run by hand on Dec 7–8 with the GPU launch above (Detect, Shortcut lens, Stress test, Results). Use your own test
+Run by hand on Dec 7-8 with the GPU launch above (Detect, Shortcut lens, Stress test, Results). Use your own test
 images (a phone photo, an AI image you generated). Do not use OpenFake images outside the instance: the dataset is
 CC BY-NC 4.0. Single-image results from these checks are demonstrations, not research results.
 
 | # | Page | Action | Expected |
 |---|---|---|---|
-| 1 | Home | Open | Default run `baseline_all_families_resnet50_s0` when ready; backbone, experiment, seed, protocol, τ, checkpoint; "Training is still running" until ALL DONE |
+| 1 | Home | Open | Default run `baseline_all_families_resnet50_s0` when ready; backbone, experiment, seed, protocol, tau, checkpoint; "Training is still running" until ALL DONE |
 | 2 | Sidebar | Open the run list | Every run shows its backbone and status; mock runs say MOCK; runs not in `queue.log` show a warning |
-| 3 | Detect | Upload a photo, then an AI image | Uploaded image, the run's view and its 224 crop; P(fake), τ, verdict; top classes; P(unknown generator) captioned exploratory; caption names the run and the device (`cuda`, or "cpu (2 threads)") |
+| 3 | Detect | Upload a photo, then an AI image | Uploaded image, the run's view and its 224 crop; P(fake), tau, verdict; top classes; P(unknown generator) captioned exploratory; caption names the run and the device (`cuda`, or "cpu (2 threads)") |
 | 4 | Detect | Tick "Also score with the matching convnext_tiny run" | A second row from `baseline_all_families_convnext_tiny_s0` (when ready) |
-| 5 | Detect | Upload an image smaller than 256 × 256 | "cannot be scored", no prediction |
-| 6 | Detect | Select a run that is still training | "is not a finished, queue-confirmed run … checkpoint is not loaded", no prediction |
+| 5 | Detect | Upload an image smaller than 256 x 256 | "cannot be scored", no prediction |
+| 6 | Detect | Select a run that is still training | "is not a finished, queue-confirmed run ... checkpoint is not loaded", no prediction |
 | 7 | Detect | Select a MOCK run (if present) | "no checkpoint", no prediction |
 | 8 | Stress | Factor 1.0, JPEG off | Two identical P(fake) values |
-| 9 | Stress | JPEG on, quality 50; then factor 0.5 | The stressed P(fake) changes; "the verdict flips" only if it crosses τ |
+| 9 | Stress | JPEG on, quality 50; then factor 0.5 | The stressed P(fake) changes; "the verdict flips" only if it crosses tau |
 | 10 | Stress | Tick the E4 JPEG sweep | A curve and table for unchanged, 95, 85, 75, 60, 50; caption says demonstration, not a result |
 | 11 | Shortcut lens | Upload a PNG and a JPEG | Header table; metadata verdict (needs scikit-learn 1.9.0); CNN row from the selected run; agree/disagree line |
-| 12 | Results → Figures | Step through every figure | Status label matches `figures_status.csv`; PRELIMINARY while training runs; missing runs listed for partial figures |
-| 13 | Results → Figures | After a run finishes, before rerunning the analysis | OUT OF DATE label |
-| 14 | Results → Summary tables | Open `loo_held_out.csv` | Pending rows counted; OUT OF DATE when runs changed |
-| 15 | Results → Selected run | Pick a ready run | Per-lineage / per-generator table with CIs; an error, not numbers, if its metrics are out of date |
+| 12 | Results -> Figures | Step through every figure | Status label matches `figures_status.csv`; PRELIMINARY while training runs; missing runs listed for partial figures |
+| 13 | Results -> Figures | After a run finishes, before rerunning the analysis | OUT OF DATE label |
+| 14 | Results -> Summary tables | Open `loo_held_out.csv` | Pending rows counted; OUT OF DATE when runs changed |
+| 15 | Results -> Selected run | Pick a ready run | Per-lineage / per-generator table with CIs; an error, not numbers, if its metrics are out of date |
 | 16 | All | Watch `nvidia-smi` while scoring | An app process on the GPU only with `OF_APP_DEVICE=cuda` |
 | 17 | All | Time the first and later predictions | First load a few seconds (checkpoint), later predictions well under a second |
 
 ## 7. Remaining limitations
 
-1. **One execution, findings not yet selected.** All outputs come from the Dec 7–8 execution; the team has not yet
+1. **One execution, findings not yet selected.** All outputs come from the Dec 7-8 execution; the team has not yet
    decided which findings and figures the report and presentation use. Single-image app checks are demonstrations,
    not results.
-2. **Size flip pending** (§1): set names and the reals-side design need Modeling; the flip figure then needs a
+2. **Size flip pending** (section 1): set names and the reals-side design need Modeling; the flip figure then needs a
    false-positive panel. Until then `SIZE_FLIP_PREFIX` stays unset and any other `@fake*` set is listed, not drawn.
-3. **Open set**: the `e5_open_set` figure stays exploratory. `analysis.attribution` (§4a, `results/attribution/`)
-   adds the other E5 metrics; whether they are reported as exploratory is Modeling's call (§8). No energy baseline
+3. **Open set**: the `e5_open_set` figure stays exploratory. `analysis.attribution` (section 4a, `results/attribution/`)
+   adds the other E5 metrics; whether they are reported as exploratory is Modeling's call (section 8). No energy baseline
    (logits not saved); the open-set ROC is not drawn.
 4. **Not implemented from PLAN.md**: transfer-predictor correlations, release-date analysis (E6 b), open-set ROC,
    LOLO-gap-by-protocol bars, Grad-CAM, top-5 with lineages and P(unknown-real) in Detect, a downscale curve in
@@ -342,7 +342,7 @@ CC BY-NC 4.0. Single-image results from these checks are demonstrations, not res
    used nvJPEG on the GPU (small pixel differences); views N and R are untested with real checkpoints; downscaling
    calls `etl.views._resize` (private); the app runs on AWS through a tunnel, not on the Mac's Anaconda.
    * **Environment**: `~/app-venv` relies on `~/dl-venv` for PyTorch, torchvision and timm through `PYTHONPATH`
-     (§5); without that `PYTHONPATH`, Detect, Stress and the CNN side of the Shortcut lens report that the
+     (section 5); without that `PYTHONPATH`, Detect, Stress and the CNN side of the Shortcut lens report that the
      inference code could not be imported.
    * **Photo orientation**: uploads are not rotated by their EXIF orientation tag, so some phone photos appear
      rotated. This is deliberate consistency, not an app bug: `etl.views.load_rgb` (the dataset pipeline's loader)
@@ -352,7 +352,7 @@ CC BY-NC 4.0. Single-image results from these checks are demonstrations, not res
 8. **Staleness checks use file times on AWS**: copying `~/of_data/analysis` elsewhere changes them.
 9. **Taxonomy**: autoencoder and some lineage entries are marked "verify"; the architecture figure inherits them.
 10. **Process**: the dependency merges are local; `main` still needs the PRs (open on Dec 8: #14, #16, #19, #21,
-    #22, #24; `analysis/shortcut-lens` has no PR). The course structure check is open (PLAN.md §16.8:
+    #22, #24; `analysis/shortcut-lens` has no PR). The course structure check is open (PLAN.md section 16.8:
     `Group_Proposal/` vs the required `Group-Proposal/`, and each member's `firstname-lastname-individual-project/`
     folder).
 
@@ -360,7 +360,7 @@ CC BY-NC 4.0. Single-image results from these checks are demonstrations, not res
 
 * **Muhannad**: size-flip sets (name, reals-side design) or confirmation they are dropped; the open-set protocol
   and the meaning of `p_unknown_gen`; whether his E5 quick-check script is committed (not without his approval) and
-  whether the group definitions of §4a match his intent; his open PRs #24 (run queue), #19 (inference API) and #16
+  whether the group definitions of section 4a match his intent; his open PRs #24 (run queue), #19 (inference API) and #16
   (evaluation).
 * **Alexander**: taxonomy entries marked "verify"; whether `views._resize` should become public; the folder-name
   decision.
