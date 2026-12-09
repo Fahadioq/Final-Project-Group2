@@ -408,8 +408,8 @@
   #grid(columns: (1.75fr, 1fr), column-gutter: 1.2em,
     image(fig("app_detect.png"), width: 100%),
     [
-      - The Detect page: uploaded image, its C view, the 224 by 224 model input, $p_"fake"$, the dev threshold
-        $tau$ and the attribution head's top classes.
+      #set text(15pt)
+      - Detect page: upload, C view, model input, $p_"fake"$, dev threshold $tau$, top sources.
       - ConvNeXt-T baseline: $p_"fake" = 1.000$, attributed to a video generator.
       #callout[One image proves little, but high benchmark AUROC does not guarantee a correct verdict on a new
         photo.]
