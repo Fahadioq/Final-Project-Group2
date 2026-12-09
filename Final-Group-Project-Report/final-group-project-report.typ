@@ -80,7 +80,7 @@ In short, the detectors are near-perfect on generators like those in training an
 Leaving one family out of training costs at most 0.05 AUROC for six families, but FLUX.2 falls from 0.955 to
 0.589 on its newest generator. File headers alone separate real from fake as well as or better than the CNNs on
 OpenFake's core sets, and a detector that is not trained against the format cue learns it. The second head
-costs nothing in detection but rarely flags truly new generators.
+costs about 0.01 AUROC on the newest generators and rarely flags truly new ones as unknown.
 
 @sec-data describes the data and how we sampled it, @sec-network the networks and training algorithm,
 @sec-setup the experiments and metrics, @sec-results the results, and @sec-summary our conclusions. The code
@@ -366,7 +366,7 @@ not run.
 the random initialization of the heads, the order of the training images and the random crops, flips and JPEG
 qualities; it does not change the split. Three seeds were run for E0 and the ResNet-50 E2 runs, where the
 headline numbers and the smallest differences are; the other experiments have one seed to fit the GPU budget,
-and their differences are read against E0's seed-to-seed spread (at most 0.005 AUROC).
+and their differences are read against E0's seed-to-seed standard deviation (at most 0.005 AUROC).
 
 #figure(
   table(
@@ -423,11 +423,12 @@ real images, so only its detection rate at $tau$ is defined.
 
 @tab-baseline shows the baseline trained on all seven families. Both networks are almost perfect on
 `core_validation`, whose generators they saw in training, and clearly weaker on `core_test`, whose generators
-are newer. The AUROCs of the three seeds agree to within 0.005, so larger differences are not noise. ConvNeXt-T is better
+are newer. The standard deviation over the three seeds is at most 0.005 AUROC, so differences of 0.01 or more are
+larger than the seed-to-seed variation. ConvNeXt-T is better
 on every set, and most of all where generalization is needed: 5 points (0.05 AUROC) higher on `core_test`.
 The newest text-to-image generators are the hardest case: the baselines detect only 64% to 68% of them at
-their threshold. The attribution head brings no consistent gain in detection: the binary-only ResNet-50 is
-within 0.5 points on three sets and 1.2 points better on `core_test`, in all three seeds.
+their threshold. The attribution head does not help detection: the binary-only ResNet-50 is within 0.5 points on
+three sets but 1.2 points better on `core_test` (0.881 against 0.870), in all three seeds (@sec-head).
 
 #figure(
   table(
@@ -456,11 +457,20 @@ within 0.5 points on three sets and 1.2 points better on `core_test`, in all thr
 0.92 and 1.00, while the off-diagonal cells range from 0.54 to 0.98 with a mean of 0.79. Transfer is also
 asymmetric: the SD 3.5 detector scores 0.99 on SD 3.5 but 0.65 on video, and the video detector 1.00 on video
 but 0.54 on SD 3.5. Proprietary models and SDXL are the best teachers (mean off-diagonal 0.85 and 0.83),
-video and SD 3.5 the worst (0.71 and 0.74). Training on all families gives 0.96 to 1.00 on every family, so a
-high score on one generator says little about the rest, and breadth of training data is what helps.
+video and SD 3.5 the worst (0.71 and 0.74). A high score on one generator therefore says little about the rest.
+Training on all families gives 0.96 to 1.00 on every family, but that run also has seven times as many fakes
+(56,000 against 8,000), so this comparison does not separate breadth of training data from its amount; an
+all-families split cut to 8,000 fakes would, and was not run.
+
+*Style ablation.* Anime and illustration fine-tunes are kept out of every other split so that a detector cannot
+learn "anime means fake" against photographic reals. The SDXL detector that never saw them already detects the four
+anime generators of `core_validation` with AUROC 0.956 to 0.986, and Illustrious in `core_test` with 0.981. Adding
+about 1,800 of them to its training raises these to 0.979 to 0.989 and 0.985, and changes the photographic SDXL
+generators of `core_validation` by at most 0.014 (one seed). The SDXL detector did not depend on style, and keeping these fine-tunes
+out of training costs little.
 
 #figure(
-  image("figures/e1_transfer_auroc.png", width: 72%),
+  image("figures/e1_transfer_auroc.png", width: 80%),
   caption: [Transfer matrix: ResNet-50 trained on one family (rows) or on all of them (top row), tested on each
     family's fakes against an equal number of real images (columns), per-family AUROC on `core_validation`.
     Outlined: the training family. `other_dit` is never used for training. One seed (baseline row: 3).],
@@ -475,9 +485,10 @@ larger. Its FLUX.2 images come from FLUX.2 klein 9B, a model that is in no train
 family in training the baseline still detects them well (AUROC 0.955), but without it AUROC falls to 0.589,
 little better than guessing (gap 0.366 #pm 0.019, 3 seeds). At the fixed threshold, the detection rate falls
 from 91% to 15% and F1 from 0.883 to 0.245. ConvNeXt-T falls from 0.976 to 0.730 (one seed): better, but the
-same failure. In our taxonomy FLUX.2 is the newest family and the only one with its own autoencoder, which no
-other family shares, so its traces are new to a detector that has not seen it. Detection generalizes when a
-new generator resembles the old ones and breaks when it does not.
+same failure. Why FLUX.2 fails is open. It is the newest family and has a new autoencoder, but in our taxonomy SD
+3.5's autoencoder is shared by no other training family either, and SD 3.5 loses only 0.048 when left out, so a
+new autoencoder alone does not explain the drop. What the result does show is that a small average cost of
+leaving a family out can hide a large one for a single family.
 
 #figure(
   image("figures/e2_loo_held_out.png", width: 85%),
@@ -492,9 +503,10 @@ new generator resembles the old ones and breaks when it does not.
 *File headers alone (E3.1).* The cues of @fig-cues carry into the test sets, and they are enough to detect most fakes
 (@tab-shortcut). The header-only classifier reaches AUROC 0.9997 on `core_validation`, above both CNNs, and
 0.972 on `core_test`, above both again; per family it matches or beats both CNNs on four of the five
-`core_test` families (FLUX.2: 1.000 against 0.955 and 0.971). It also flags every one of the 4,000 newest
-text-to-image fakes, which the CNNs catch only two times in three, although with no real images in that set
-its false-positive rate there is unknown. The CNNs win only where the cues fade: on Reddit no image is a PNG and few
+`core_test` families (FLUX.2: 1.000 against 0.955 and 0.971). It also flags all 4,000 of the newest
+text-to-image fakes, against two in three for the CNNs, but that set has no real images, so this is not a
+detection result: a model that flagged every file would score the same, and the header model also flags 99.4% of
+the editing fakes, every one of them a PNG. The CNNs win only where the cues fade: on Reddit no image is a PNG and few
 have dimensions divisible by 64, and in the editing set the source photos have the same size as their edits. The most important header
 features were megapixels, height and JPEG quality, and the best single rule, "fake if the height is a multiple
 of 64", reaches 0.875 balanced accuracy on dev but only 0.592 on `core_test`. On this benchmark a high CNN
@@ -518,7 +530,8 @@ score alone does not prove that the CNN uses image content.
   ),
   caption: [The header-only classifier against the CNN baselines on identical test images: per-family AUROC,
     averaged over the families of each set (CNNs: mean #pm sd over 3 seeds). The header-only model sees no
-    pixels.],
+    pixels. The last row is the share of fakes called fake; that set has no real images, so it is not a detection
+    result.],
 ) <tab-shortcut>
 
 
@@ -536,8 +549,17 @@ highest on held-out families (mean per-family AUROC on `core_validation`, seed 0
 the fakes are made into JPEGs, N collapses to 0.668 on `core_test` and loses 0.164 on Reddit: it had learned
 "JPEG means real". Protocol C loses 0.015 and 0.016. For C this loss is about what compression itself costs:
 on `core_validation` its mean per-family AUROC drops from 0.986 to 0.979 when only the fakes are compressed
-and to 0.977 when every image is. Format equalization therefore removed the format cue, and C's lower clean
-score is the honest one. Size cues were not tested this way: the planned size flip was not run.
+and to 0.977 when every image is. Protocol C+FE therefore does not rely on the format cue, and its lower clean
+score is the honest one. Which of its two changes removed the cue is not isolated: format equalization, or the
+density cap, which resamples about half of the real photos and so also disturbs their JPEG block grid. Telling
+them apart needs protocol C without FE, which was not run.
+
+Protocol R+FE behaves differently. Pooled over each set (seed 0), it is above C on `core_test` (0.892 against
+0.872) but well below it on Reddit (0.845 against 0.934) and on the editing set (0.727 against 0.859), the two sets
+where, as noted above, the file cues fade. R shrinks every image to a short side of 256, so how much an image is
+shrunk depends on its original size, which differs between reals and fakes in training (@tab-protocols). This
+pattern is what a detector that learned that size cue would show; the planned size flip, which would test it
+directly, was not run.
 
 == JPEG robustness (E4)
 
@@ -552,11 +574,17 @@ because the threshold was set on uncompressed dev images: compression shifts all
   image("figures/e4_jpeg_robustness.png", width: 100%),
   caption: [JPEG robustness: per-family AUROC on `core_validation` with every test image JPEG-compressed at the
     quality on the x axis ("orig" = uncompressed), for the baseline (trained on the family, blue) and the
-    leave-one-out model without that family (orange), ResNet-50 seed 0.],
+    leave-one-out model without that family (orange), ResNet-50 seed 0. The y axis starts at 0.7.],
 ) <fig-jpeg>
 
 
-== The attribution head (E5)
+== The attribution head (E5) <sec-head>
+
+The second head is not free for detection. On `core_test` the binary-only model is better in all eight
+comparisons we have, the baseline with three seeds and the seven leave-one-out splits with one, by 0.006 to 0.019
+AUROC; on Reddit and the editing set the two-head model is better in 15 of 16, by at most 0.011, and on
+`core_validation` the two are within 0.003. One reading, which we did not test, is that naming the training
+generators ties the shared features more closely to them, at the expense of the newest ones.
 
 @tab-attr shows what the second head buys. For generators it was trained on, ConvNeXt-T names the exact
 generator 70% of the time and the right family 79% of the time, against 49% and 59% for ResNet-50, though
@@ -600,7 +628,7 @@ video generator. One image proves little, but it is a reminder that high AUROC o
 does not guarantee a correct verdict on a new photo.
 
 #figure(
-  image("figures/app_detect.png", width: 62%),
+  image("figures/app_detect.png", width: 100%),
   caption: [The Detect page of the Streamlit app on the course GPU, scoring a real photograph: the uploaded
     image, its C view and the
     224 by 224 center crop that the model receives, $p_"fake"$, the run's dev threshold $tau$, the verdict, and
@@ -611,15 +639,16 @@ does not guarantee a correct verdict on a new photo.
 
 = Summary and conclusions <sec-summary>
 
-*Results.* A CNN trained on many generator families detects new generators that resemble the old ones, but not
-a generator built differently: without FLUX.2 in training, AUROC on its newest model falls from 0.955 to
-0.589. Training on one family transfers poorly (mean off-diagonal AUROC 0.79), and training on all families is
-what makes detection broad. ConvNeXt-T, with better pretraining, beats ResNet-50 everywhere and most where
-generalization is needed, but does not fix the FLUX.2 failure. On OpenFake, file headers alone detect fakes
-about as well as the CNNs, a detector trained without format equalization learns "JPEG means real", and
-compressing both classes during training removes that cue. The attribution head is free for detection and
-names known generators well with ConvNeXt-T, but it sends only about a quarter of truly new generators to
-"unknown".
+*Results.* A CNN trained on six of the seven families usually still detects the seventh, at a cost of 0.05 AUROC
+or less, but not FLUX.2: without it in training, AUROC on its newest model falls from 0.955 to 0.589, for a
+reason we have not established. Training on one family transfers poorly (mean off-diagonal AUROC 0.79);
+training on all families makes detection broad, though that run also has seven times as many fakes. ConvNeXt-T,
+with better pretraining, beats ResNet-50 everywhere and most where generalization is needed, but does not fix the
+FLUX.2 failure. On OpenFake, file headers alone detect fakes about as well as the CNNs on the core sets. A
+detector trained on native crops without format equalization learns "JPEG means real"; our main protocol, which
+caps pixel density and compresses both classes, does not, though we did not isolate which of the two removes the
+cue. The attribution head names known generators well with ConvNeXt-T, but it costs about 0.01 AUROC on the
+newest generators and sends only about a quarter of truly new generators to "unknown".
 
 *What we learned.* Data preparation decided what the detectors could learn: a single preprocessing path, a
 density cap and format equalization mattered as much as the choice of network, and the stress tests changed
@@ -629,14 +658,15 @@ identical images and seeds, fixing thresholds on the dev set only, and separatin
 from unseen ones each changed a reported number.
 
 *Limitations.* Some experiments have one seed (single-family, ConvNeXt-T leave-one-out, the N and R protocols
-and the binary-only leave-one-out). The size flip was not run, and dataset-level resize robustness was
-cancelled. The open-set results are exploratory, and an energy-score baseline was not possible because the runs
+and the binary-only leave-one-out). The size flip and protocol C without FE were not run, and dataset-level resize
+robustness was cancelled. The open-set results are exploratory, and an energy-score baseline was not possible because the runs
 saved probabilities rather than logits. Some autoencoder entries of our taxonomy are still marked for
 verification. 375 `core_validation` images (0.6%) are byte-identical to training images; our hash check removes
 them from each run's test sets. And in the editing supplement every edit is a PNG while 63% of their source
 photos are JPEGs, so that test set carries a format shortcut of its own.
 
-*Future work.* Run the size flip and save logits; add seeds and train ConvNeXt-T longer (its best epoch was
+*Future work.* Run the size flip, protocol C without FE and an all-families split cut to 8,000 fakes, and save
+logits; add seeds and train ConvNeXt-T longer (its best epoch was
 usually one of the last two); try inputs that keep high-frequency detail (frequency features, or a backbone
 without early downsampling); build a better unknown-generator score; verify the taxonomy and test whether a
 shared autoencoder predicts transfer; detect near-duplicates with a perceptual hash; and build forward-in-time

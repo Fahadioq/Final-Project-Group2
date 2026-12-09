@@ -1,7 +1,9 @@
 // Final group presentation, DATS 6303 (Group 2): a 10-minute talk built from the final group report.
 // Compile from this folder (the root must be the repository, to reach the report's figures):
 //   typst compile --root .. final-group-presentation.typ
-// Timing comments ("~45 s") add up to about 10 minutes before the demo. Every number is from the report.
+// Timing comments ("~45 s") add up to about 10.5 minutes before the demo. The course asks for 12 to 15 minutes,
+// so plan the live demo for 3 to 4 minutes; the last slide is a screenshot to fall back on if the instance is down.
+// Every number is from the report. Orange marks a warning or a weak result; bold blue marks a good one.
 
 #let navy = rgb("#1f3a5f")
 #let blue = rgb("#2a7de1")
@@ -36,8 +38,12 @@
 #set table(stroke: none, inset: (x: 7pt, y: 5pt))
 #show table: set text(size: 15pt)
 
-#let slide(title, body) = page({
+#let slide(title, body, tag: none) = page({
   text(26pt, weight: "bold", fill: navy, title)
+  if tag != none {
+    h(0.5em)
+    text(16pt, fill: muted, tag)
+  }
   v(-0.35em)
   line(length: 3.5cm, stroke: 3pt + blue)
   v(0.35em)
@@ -49,6 +55,7 @@
   #text(14pt, fill: muted, label)
 ]
 #let hl(body) = text(fill: orange, weight: "bold", body)
+#let good(body) = text(fill: blue, weight: "bold", body)
 
 // ---------------------------------------------------------------------------------------------------------
 // 1. Title (~20 s)
@@ -63,9 +70,9 @@
   text(20pt, fill: muted)[Does a fake-image detector still work on generators it never saw?]
   v(1.4em)
   grid(columns: 3, column-gutter: 2.2em, row-gutter: 0.3em,
-    text(weight: "bold")[Alexander D. Silberman], text(weight: "bold")[Muhannad Alhamoudi],
-    text(weight: "bold")[Fahad Aloqayli],
-    text(14pt, fill: muted)[Data], text(14pt, fill: muted)[Modeling], text(14pt, fill: muted)[Analysis and App],
+    text(weight: "bold")[Fahad Aloqayli], text(weight: "bold")[Muhannad Alhamoudi],
+    text(weight: "bold")[Alexander D. Silberman],
+    text(14pt, fill: muted)[Analysis and App], text(14pt, fill: muted)[Modeling], text(14pt, fill: muted)[Data],
   )
 })
 
@@ -160,7 +167,7 @@
       #set text(14pt)
       - *Training:* AdamW, warm-up then cosine, minibatch 128, early stopping on dev AUROC
       - *Format equalization (FE):* JPEG at quality 65 to 95 on #emph[both] classes
-      - 4 CPUs, 1 GPU: memory-mapped views and GPU augmentation; #hl[68 runs in about 21 GPU-hours]
+      - 4 CPUs, 1 GPU: memory-mapped views and GPU augmentation; #good[68 runs in about 21 GPU-hours]
     ],
   )
 ]
@@ -205,37 +212,37 @@
 
 // ---------------------------------------------------------------------------------------------------------
 // 7. E0 baseline (~45 s)
-#slide[E0: near-perfect on seen generators, weaker on new ones][
+#slide(tag: "E0")[All-families baseline: strong on seen generators][
   #grid(columns: (1.2fr, 1fr), column-gutter: 1.5em,
     [
       #table(
         columns: (auto, auto, auto),
         align: (left, right, right),
         table.hline(stroke: 1pt + navy),
-        table.header([*Test set*], [*ResNet-50*], [*ConvNeXt-T*]),
+        table.header([*Pooled AUROC*], [*ResNet-50*], [*ConvNeXt-T*]),
         table.hline(stroke: 0.5pt + muted),
         [Seen generators], [0.983], [0.996],
-        [Newer generators], [0.870], [#hl[0.922]],
+        [Newer generators], [0.870], [#good[0.922]],
         [Reddit (in the wild)], [0.933], [0.950],
         [Editing supplement], [0.860], [0.911],
         table.hline(stroke: 0.5pt + muted),
         [Newest text-to-image, caught], [64%], [68%],
         table.hline(stroke: 1pt + navy),
       )
-      #text(12pt, fill: muted)[Pooled AUROC, mean of 3 seeds (sd at most 0.005).]
+      #text(12pt, fill: muted)[Pooled over every image of each set, mean of 3 seeds (sd at most 0.005).]
     ],
     [
       - Both networks are almost perfect on generators they trained on.
-      - ConvNeXt-T is better everywhere, #hl[+5 points] on newer generators.
+      - ConvNeXt-T is better everywhere, #good[+5 points] on newer generators.
       - The newest generators: only #hl[two in three] fakes caught.
-      - E5: dropping the second head changes detection by about 1 point.
+      - Without the second head, ResNet-50 is #hl[1.2 points better] on newer generators, in all 3 seeds.
     ],
   )
 ]
 
 // ---------------------------------------------------------------------------------------------------------
 // 8. E1 transfer (~45 s)
-#slide[E1: a detector trained on one family learns that family][
+#slide(tag: "E1")[Train on one family: it learns that family][
   #grid(columns: (1.15fr, 1fr), column-gutter: 1.2em,
     image(fig("e1_transfer_auroc.png"), width: 100%),
     [
@@ -243,54 +250,54 @@
       #big[0.92 to 1.00][on the diagonal: its own family]
       #big([0.79], [mean AUROC on the other families (lowest 0.54)], color: orange)
       - SD 3.5 #sym.arrow.r video: 0.65; video #sym.arrow.r SD 3.5: 0.54
-      - Training on all families: 0.96 to 1.00 everywhere
+      - Training on all families: 0.96 to 1.00 everywhere, but with 7 times the fakes
     ],
   )
 ]
 
 // ---------------------------------------------------------------------------------------------------------
 // 9. E2 leave one out (~60 s)
-#slide[E2: leave one family out, and FLUX.2 breaks][
+#slide(tag: "E2")[Leave one family out: FLUX.2 breaks][
   #grid(columns: (1.35fr, 1fr), column-gutter: 1.2em,
     [
       #image(fig("e2_loo_held_out.png"), width: 100%)
-      #text(12pt, fill: muted)[Seen-generator test set, ResNet-50, 3 seeds. Blue: family in training; orange: left
-        out.]
+      #text(12pt, fill: muted)[Seen-generator test set (`core_validation`), ResNet-50, mean of 3 seeds.]
     ],
     [
-      - Six families lose #hl[0.05 or less] when left out.
-      - FLUX.2's newest model, left out:
+      - Six families lose #good[0.05 or less] when left out.
+      - #emph[Newer]-generator test set, FLUX.2 klein 9B:
       #callout[
         #text(15pt)[AUROC] #h(1fr) #text(20pt, weight: "bold")[0.955 #sym.arrow.r #text(fill: orange)[0.589]] \
         #text(15pt)[Fakes caught] #h(1fr) #text(20pt, weight: "bold")[91% #sym.arrow.r #text(fill: orange)[15%]]
       ]
       - ConvNeXt-T: 0.976 #sym.arrow.r 0.730
-      - FLUX.2 has its #emph[own autoencoder], shared by no other family.
+      - Why is open: SD 3.5's autoencoder is unshared too, yet it loses only 0.05.
     ],
   )
 ]
 
 // ---------------------------------------------------------------------------------------------------------
 // 10. E3.1 header-only (~50 s)
-#slide[E3: file headers alone match or beat the CNN][
+#slide(tag: "E3")[Shortcut audit: on the core sets, headers beat the CNN][
   #grid(columns: (1.6fr, 1fr), column-gutter: 1.2em,
     [
       #table(
         columns: (auto, auto, auto, auto),
         align: (left, right, right, right),
         table.hline(stroke: 1pt + navy),
-        table.header([*Test set*], [*Header only*], [*ResNet-50*], [*ConvNeXt-T*]),
+        table.header([*Per-family AUROC*], [*Header only*], [*ResNet-50*], [*ConvNeXt-T*]),
         table.hline(stroke: 0.5pt + muted),
         [Seen generators], [#hl[0.9997]], [0.986], [0.996],
         [Newer generators], [#hl[0.972]], [0.919], [0.952],
         [Reddit], [0.902], [0.933], [0.950],
         [Editing supplement], [0.725], [0.868], [0.936],
         table.hline(stroke: 0.5pt + muted),
-        [Newest t2i, caught], [#hl[100%]], [64%], [68%],
+        [Newest t2i, caught], [100%], [64%], [68%],
         table.hline(stroke: 1pt + navy),
       )
-      #text(12pt, fill: muted)[Same test images for all three. Per-family AUROC, averaged. Header only: 12 file
-        features, no pixels.]
+      #text(12pt, fill: muted)[Same test images for all three; each family's AUROC, averaged (so not the pooled
+        numbers of the baseline slide). Header only: 12 file features, no pixels. The t2i set has no real images,
+        so flagging every file would also catch 100%.]
     ],
     [
       - Gradient-boosted trees on #emph[file properties only] beat both CNNs on OpenFake's core sets.
@@ -303,29 +310,31 @@
 
 // ---------------------------------------------------------------------------------------------------------
 // 11. E3.3 format flip (~50 s)
-#slide[E3: without format equalization, the CNN learns "JPEG means real"][
+#slide(tag: "E3")[Format flip: native crops learn "JPEG means real"][
   #grid(columns: (1.3fr, 1fr), column-gutter: 1.2em,
     [
       #image(fig("format_flip.png"), width: 100%)
-      #text(12pt, fill: muted)[Pooled AUROC before and after JPEG-compressing only the fakes (quality 75).]
+      #text(12pt, fill: muted)[Pooled AUROC before and after JPEG-compressing only the fakes (quality 75), seed 0.
+        C = C+FE, R = R+FE, N = native crop without FE.]
     ],
     [
-      - *N* (no equalization) looks best on clean data: 0.923 vs 0.872.
+      - *N* looks best on clean newer generators: 0.923 vs 0.872.
       - Make the fakes JPEGs and N #hl[collapses to 0.668].
       - *C+FE* loses 0.015, about what compression itself costs.
-      #callout[Format equalization removed the cue: C+FE's lower score is the honest one.]
+      #callout[C+FE does not rely on format: its lower score is the honest one.]
+      #text(13pt, fill: muted)[Whether the 1 MP cap or FE removes the cue is untested (no C-without-FE run).]
     ],
   )
 ]
 
 // ---------------------------------------------------------------------------------------------------------
 // 12. E4 and E5 (~50 s)
-#slide[E4 and E5: compression and attribution][
+#slide(tag: "E4, E5")[JPEG robustness and the attribution head][
   #grid(columns: (1fr, 1fr), column-gutter: 1.6em,
     [
-      #text(weight: "bold", fill: navy)[E4: JPEG robustness]
+      #text(weight: "bold", fill: navy)[JPEG robustness] #text(14pt, fill: muted)[(E4)]
       #v(0.2em)
-      #text(15pt)[Every test image JPEG-compressed at quality 50 (training used 65 to 95):]
+      #text(15pt)[Every test image at JPEG quality 50 (training used 65 to 95). Per-family AUROC, seed 0:]
       #v(0.1em)
       #table(
         columns: (1fr, auto),
@@ -341,7 +350,7 @@
       - Fakes caught fall faster than AUROC: $tau$ was set on uncompressed images
     ],
     [
-      #text(weight: "bold", fill: navy)[E5: the attribution head]
+      #text(weight: "bold", fill: navy)[The attribution head] #text(14pt, fill: muted)[(E5)]
       #v(0.2em)
       #table(
         columns: (1fr, auto, auto),
@@ -355,8 +364,8 @@
         table.hline(stroke: 1pt + navy),
       )
       #set text(15pt)
-      - Free for detection; good at #emph[known] generators
-      - New generators are mostly attributed to the closest known one
+      - Good at #emph[known] generators; new ones mostly go to the closest known one
+      - Not free: it costs 0.006 to 0.019 AUROC on newer generators, in all 8 comparisons
     ],
   )
 ]
@@ -366,11 +375,12 @@
 #slide[Conclusions][
   #grid(columns: (1.2fr, 1fr), column-gutter: 1.5em,
     [
-      + Detection generalizes to generators that #emph[resemble] the training ones, not to a new architecture
-        (FLUX.2: 0.955 #sym.arrow.r 0.589).
-      + Breadth of training families matters; better pretraining (ConvNeXt-T) helps but does not fix it.
-      + On OpenFake, #hl[file headers are a strong shortcut]. Equalize format, or the CNN learns it.
-      + The attribution head is free, but rarely flags truly new generators.
+      + Leaving a family out usually costs 0.05 or less, but FLUX.2's newest model falls 0.955
+        #sym.arrow.r 0.589, for a reason still open.
+      + Training on all families makes detection broad; better pretraining (ConvNeXt-T) helps but does not fix
+        FLUX.2.
+      + On OpenFake, #hl[file headers are a strong shortcut]. Without format equalization, the CNN learns it.
+      + The attribution head costs about 1 point on newer generators and rarely flags truly new ones.
     ],
     [
       #callout[
@@ -382,12 +392,27 @@
       ]
       #v(0.2em)
       #set text(14pt)
-      *Next:* the size flip test, more seeds, saved logits for open-set scores, frequency features, splits by
-      generator release date.
+      *Next:* the size flip and C-without-FE runs, all families at 8,000 fakes, more seeds, saved logits for
+      open-set scores, splits by generator release date.
     ],
   )
 ]
 
 // ---------------------------------------------------------------------------------------------------------
-// 14. Demo
+// 14. Demo (~3 to 4 min, live)
 #page(footer: none, align(center + horizon, text(44pt, weight: "bold", fill: navy)[Streamlit Demo]))
+
+// ---------------------------------------------------------------------------------------------------------
+// 15. Backup, if the live demo is unavailable
+#slide[Demo backup: a real photo, called fake][
+  #grid(columns: (1.75fr, 1fr), column-gutter: 1.2em,
+    image(fig("app_detect.png"), width: 100%),
+    [
+      - The Detect page: uploaded image, its C view, the 224 by 224 model input, $p_"fake"$, the dev threshold
+        $tau$ and the attribution head's top classes.
+      - ConvNeXt-T baseline: $p_"fake" = 1.000$, attributed to a video generator.
+      #callout[One image proves little, but high benchmark AUROC does not guarantee a correct verdict on a new
+        photo.]
+    ],
+  )
+]
