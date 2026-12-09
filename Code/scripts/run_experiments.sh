@@ -2,9 +2,11 @@
 # Train and evaluate every experiment, one run after another on the shared GPU.
 #   bash Code/scripts/stage_data.sh C R N && PYTHON=~/dl-venv/bin/python bash Code/scripts/run_experiments.sh
 # Run inside tmux. Run ids: <split>_<backbone>_s<seed>, plus _binary, _viewN or _viewR for the ablations.
-# Finished runs are skipped, so re-running continues after an interruption.
+# Finished runs are skipped and unfinished ones start over, so re-running continues after an interruption.
 # Progress: ~/of_data/logs/runs/queue.log (one line per run); full output in ~/of_data/logs/runs/<run-id>.log.
 set -uo pipefail
+ulimit -n "$(ulimit -Hn)"                   # view N reads both the N and C shard files; the default limit of
+                                            # 1024 open files is too low and the data loader stops with errno 24
 cd "$(dirname "$0")/../.."                  # repo root, so Code/... paths work from anywhere
 PY=${PYTHON:-python}
 OF_DATA=${OF_DATA:-$HOME/of_data}
@@ -15,14 +17,14 @@ mkdir -p "$LOGS"
 FAMILIES="flux1 flux2 proprietary sd12 sd35 sdxl video"
 BASE=baseline/all_families
 
-log() { echo "$(date '+%a %H:%M') $*" | tee -a "$LOGS/queue.log"; }
+log() { echo "$(LC_ALL=C date '+%a %H:%M') $*" | tee -a "$LOGS/queue.log"; }
 
 # run <run-id> <split> [train.py flags]: train, then score every test set in the split
 run() {
   local id=$1 split=$SPLITS/$2.parquet; shift 2
   if grep -q '"eval"' "$RUNS/$id/metrics.json" 2>/dev/null; then log "skip   $id"; return 0; fi
   log "start  $id"
-  if bash Code/scripts/gpu_run.sh "$PY" Code/train.py --split "$split" --run-id "$id" "$@" > "$LOGS/$id.log" 2>&1 &&
+  if bash Code/scripts/gpu_run.sh "$PY" Code/train.py --split "$split" --run-id "$id" --overwrite "$@" > "$LOGS/$id.log" 2>&1 &&
      bash Code/scripts/gpu_run.sh "$PY" Code/evaluate.py --run "$RUNS/$id" --split "$split" >> "$LOGS/$id.log" 2>&1; then
     log "done   $id"
   else
