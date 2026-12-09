@@ -1,0 +1,7 @@
+{
+  "preds_sha256": "6afdf5796ccfbfd8f27d0f90434c7683d98488dadd194cef0395867ddfad7d45",
+  "taxonomy_sha256": "e9360528874b42ebb2e890c50b5b8f7424d440f1b1710603c814bbf63e4306db",
+  "run_id": "leave_one_out_without_proprietary_resnet50_s2",
+  "n_boot": 1000,
+  "seed": 0
+}

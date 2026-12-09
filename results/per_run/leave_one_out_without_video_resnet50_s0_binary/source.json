@@ -1,0 +1,7 @@
+{
+  "preds_sha256": "a6bf6c5b814c29420c6c5b299f0cd5e69e45ea605c1fe92e019c5e8a04f0fe5a",
+  "taxonomy_sha256": "e9360528874b42ebb2e890c50b5b8f7424d440f1b1710603c814bbf63e4306db",
+  "run_id": "leave_one_out_without_video_resnet50_s0_binary",
+  "n_boot": 1000,
+  "seed": 0
+}

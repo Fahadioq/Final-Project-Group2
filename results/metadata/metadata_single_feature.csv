@@ -1,0 +1,13 @@
+feature,rule,train_balanced_acc,dev_balanced_acc,best,dev_f1,core_validation_balanced_acc,core_validation_f1,core_test_balanced_acc,core_test_f1,reddit_test_balanced_acc,reddit_test_f1,supplement_edit_balanced_acc,supplement_edit_f1
+h_mod64,"fake if h_mod64 <= 0, else real (missing: fake)",0.8746345835537492,0.8754806244130624,True,0.8778792433813244,0.8705476402493322,0.8745550641786215,0.5918295598368725,0.5969589668818996,0.5727042610040782,0.4575560117825582,0.6836444163239481,0.7255009607466374
+w_mod64,"fake if w_mod64 <= 0, else real (missing: fake)",0.8599843152180229,0.8577037311305724,False,,,,,,,,,
+fmt,"fake if fmt in ['PNG', 'WEBP'], else real",0.8273366554424801,0.827086252062242,False,,,,,,,,,
+jpeg_quality,"fake if jpeg_quality > 100, else real (missing: fake)",0.827335286540823,0.827086252062242,False,,,,,,,,,
+jpeg_subsampling,"fake if jpeg_subsampling in ['none'], else real",0.8263096168475608,0.8260768366529936,False,,,,,,,,,
+bytes_per_pixel,"fake if bytes_per_pixel > 0.4484, else real (missing: fake)",0.8146316547865439,0.8144474788330749,False,,,,,,,,,
+megapixels,"fake if megapixels <= 1.573, else real (missing: fake)",0.7436795643459568,0.7440794364959338,False,,,,,,,,,
+width,"fake if width <= 1536, else real (missing: fake)",0.7435079996524876,0.7432729127988237,False,,,,,,,,,
+height,"fake if height <= 1536, else real (missing: fake)",0.7411751975850369,0.7413836117819173,False,,,,,,,,,
+aspect,"fake if aspect <= 1.333, else real (missing: fake)",0.5839399486666569,0.5828347936520901,False,,,,,,,,,
+has_icc,"fake if has_icc in ['0'], else real",0.5287689056849636,0.5289995424013864,False,,,,,,,,,
+has_exif,"fake if has_exif in ['0'], else real",0.5015462575108716,0.5020416087235811,False,,,,,,,,,
