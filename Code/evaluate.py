@@ -17,6 +17,7 @@ names in the `set` column:
     <set>               clean images                       e.g. core_test
     <set>@jpeg<Q>       every image JPEG-compressed at Q    e.g. core_test@jpeg50
     <set>@fakejpeg<Q>   only fake images compressed at Q    e.g. core_test@fakejpeg75
+    <set>@view<V>       --view V, another view than the run's   e.g. core_test@viewR
 Rows of a set that already exist are replaced, so re-running an evaluation is safe.
 
 The model is used exactly as selected in train.py: weights from model.pt, the view and crop from model_card.json,
@@ -68,13 +69,15 @@ def evaluate(run_dir: Path, split_path: Path, sets: list[str] | None = None, jpe
     # (name in preds.parquet, JPEG quality or None, compress fakes only)
     variants = [("", None, False)] + [(f"@jpeg{q}", q, False) for q in jpeg] \
         + [(f"@fakejpeg{q}", q, True) for q in jpeg_fakes]
+    view = view or card["view"]
+    view_tag = "" if view == card["view"] else f"@view{view}"   # another view never overwrites the run's own rows
     results = {}
     for name in sets:
-        ds = ViewDataset(split_path, [TEST_PREFIX + name], view=view or card["view"], classes=card["classes"],
+        ds = ViewDataset(split_path, [TEST_PREFIX + name], view=view, classes=card["classes"],
                          data_root=data_root, views_root=views_root)
         loader = make_loader(ds, batch_size, train=False, num_workers=workers)
         for suffix, quality, fakes_only in variants:
-            set_name = name + suffix
+            set_name = name + view_tag + suffix
             scored = predict(model, loader, aug, device, jpeg_quality=quality, jpeg_fakes_only=fakes_only)
             append_preds(run_dir, preds_table(ds, scored, set_name, card["classes"]))
             results[set_name] = quick_check(scored, card["tau"])
@@ -97,7 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jpeg", nargs="+", type=int, default=[], metavar="Q", help="E4: also score at these qualities")
     ap.add_argument("--jpeg-fakes", nargs="+", type=int, default=[], metavar="Q",
                     help="E3 format flip: compress only the fakes at these qualities")
-    ap.add_argument("--view", help="stored view to read (default: the view the run was trained on)")
+    ap.add_argument("--view", help="stored view to read (default: the view the run was trained on); "
+                                   "results from another view are saved as <set>@view<V>")
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--workers", type=int, default=2)
     args = ap.parse_args(argv)
