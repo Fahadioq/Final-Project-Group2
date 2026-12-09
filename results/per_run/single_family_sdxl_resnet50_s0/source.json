@@ -1,0 +1,7 @@
+{
+  "preds_sha256": "3f83092dbbf901c1340a3606929f614aeda55244f7cc87d446dbc0a091658e05",
+  "taxonomy_sha256": "e9360528874b42ebb2e890c50b5b8f7424d440f1b1710603c814bbf63e4306db",
+  "run_id": "single_family_sdxl_resnet50_s0",
+  "n_boot": 1000,
+  "seed": 0
+}

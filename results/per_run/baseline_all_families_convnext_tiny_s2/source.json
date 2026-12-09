@@ -1,0 +1,7 @@
+{
+  "preds_sha256": "1f51b22175b283ab8bfc2a9264d31bb3badcd9b7db4a15d955ae3924a2d61767",
+  "taxonomy_sha256": "e9360528874b42ebb2e890c50b5b8f7424d440f1b1710603c814bbf63e4306db",
+  "run_id": "baseline_all_families_convnext_tiny_s2",
+  "n_boot": 1000,
+  "seed": 0
+}

@@ -1,3 +1,18 @@
-# Streamlit app. On Final-Project-Group2, `pip install --dry-run streamlit` shows it would upgrade
-# pyarrow 25.0.0 -> 26.0.1 in ~/dl-venv; decide between that and a separate app venv before installing.
+# Streamlit app on Final-Project-Group2: the existing ~/app-venv (reuse it; do not recreate it).
+# Streamlit 1.67.0 needs pyarrow >= 26, while ~/dl-venv keeps pyarrow 25.0.0, so the app does not run in ~/dl-venv.
+# ~/app-venv provides the packages below that are not torch/torchvision/timm; those three come from ~/dl-venv through
+# PYTHONPATH, with ~/app-venv's site-packages listed first (launch command in Code/README.md, step 11).
+# Versions must match ~/dl-venv (requirements.txt): the same torch / timm rebuild the trained checkpoints, and the
+# metadata classifier (E3.1) is unpickled only with the scikit-learn version it was saved with (1.9.0).
 streamlit==1.67.0
+scikit-learn==1.9.0
+numpy==2.4.4
+pandas==3.0.5
+pillow==12.2.0
+pyyaml==6.0.3
+matplotlib==3.11.1
+# pyarrow: whatever streamlit 1.67.0 installs (26.x)
+# from ~/dl-venv via PYTHONPATH (not installed in ~/app-venv):
+# torch==2.13.0
+# torchvision==0.28.0
+# timm==1.0.31

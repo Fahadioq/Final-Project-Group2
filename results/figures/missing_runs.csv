@@ -1,0 +1,77 @@
+run_id,planned_for,status,ready
+baseline_all_families_resnet50_s0,E0 baseline,ready,True
+baseline_all_families_convnext_tiny_s0,E0 baseline (ConvNeXt-T),ready,True
+baseline_all_families_resnet50_s1,E0 baseline,ready,True
+baseline_all_families_convnext_tiny_s1,E0 baseline (ConvNeXt-T),ready,True
+baseline_all_families_resnet50_s2,E0 baseline,ready,True
+baseline_all_families_convnext_tiny_s2,E0 baseline (ConvNeXt-T),ready,True
+single_family_sd12_resnet50_s0,E1 single family,ready,True
+single_family_sdxl_resnet50_s0,E1 single family,ready,True
+single_family_sd35_resnet50_s0,E1 single family,ready,True
+single_family_flux1_resnet50_s0,E1 single family,ready,True
+single_family_flux2_resnet50_s0,E1 single family,ready,True
+single_family_proprietary_resnet50_s0,E1 single family,ready,True
+single_family_video_resnet50_s0,E1 single family,ready,True
+single_family_sdxl_with_anime_resnet50_s0,E1 single family (style ablation),ready,True
+leave_one_out_without_sd12_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_sdxl_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_sd35_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_flux1_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_flux2_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_proprietary_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_video_resnet50_s0,E2 leave one out,ready,True
+leave_one_out_without_sd12_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_sdxl_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_sd35_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_flux1_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_flux2_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_proprietary_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_video_resnet50_s1,E2 leave one out,ready,True
+leave_one_out_without_sd12_resnet50_s2,E2 leave one out,ready,True
+leave_one_out_without_sdxl_resnet50_s2,E2 leave one out,ready,True
+leave_one_out_without_sd35_resnet50_s2,E2 leave one out,ready,True
+leave_one_out_without_flux1_resnet50_s2,E2 leave one out,ready,True
+leave_one_out_without_flux2_resnet50_s2,E2 leave one out,ready,True
+leave_one_out_without_proprietary_resnet50_s2,E2 leave one out,ready,True
+leave_one_out_without_video_resnet50_s2,E2 leave one out,ready,True
+baseline_all_families_resnet50_s0_binary,E5 binary head,ready,True
+baseline_all_families_resnet50_s1_binary,E5 binary head,ready,True
+baseline_all_families_resnet50_s2_binary,E5 binary head,ready,True
+leave_one_out_without_sd12_resnet50_s0_binary,E5 binary head,ready,True
+leave_one_out_without_sdxl_resnet50_s0_binary,E5 binary head,ready,True
+leave_one_out_without_sd35_resnet50_s0_binary,E5 binary head,ready,True
+leave_one_out_without_flux1_resnet50_s0_binary,E5 binary head,ready,True
+leave_one_out_without_flux2_resnet50_s0_binary,E5 binary head,ready,True
+leave_one_out_without_proprietary_resnet50_s0_binary,E5 binary head,ready,True
+leave_one_out_without_video_resnet50_s0_binary,E5 binary head,ready,True
+baseline_all_families_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_sd12_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_sdxl_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_sd35_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_flux1_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_flux2_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_proprietary_resnet50_s0_viewN,E3 protocol N,ready,True
+leave_one_out_without_video_resnet50_s0_viewN,E3 protocol N,ready,True
+baseline_all_families_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_sd12_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_sdxl_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_sd35_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_flux1_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_flux2_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_proprietary_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_video_resnet50_s0_viewR,E3 protocol R,ready,True
+leave_one_out_without_sd12_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+leave_one_out_without_sdxl_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+leave_one_out_without_sd35_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+leave_one_out_without_flux1_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+leave_one_out_without_flux2_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+leave_one_out_without_proprietary_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+leave_one_out_without_video_convnext_tiny_s0,E2 leave one out (ConvNeXt-T),ready,True
+baseline_all_families_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_sd12_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_sdxl_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_sd35_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_flux1_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_flux2_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_proprietary_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True
+leave_one_out_without_video_resnet50_s0 robustness,E4 JPEG + E3 format flip,done,True

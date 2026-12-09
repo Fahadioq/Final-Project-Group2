@@ -1,0 +1,7 @@
+{
+  "preds_sha256": "54d066c902278f443a0f27a4b5a0c8254760bcbd6cf78a631f09b05abd89880b",
+  "taxonomy_sha256": "e9360528874b42ebb2e890c50b5b8f7424d440f1b1710603c814bbf63e4306db",
+  "run_id": "leave_one_out_without_flux1_convnext_tiny_s0",
+  "n_boot": 1000,
+  "seed": 0
+}

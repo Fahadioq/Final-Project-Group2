@@ -30,6 +30,22 @@ Implementation decisions (for review):
     quantile thresholds and both directions, missing values as their own branch; categorical: the categories
     whose share of fakes exceeds their share of reals). The best rule is chosen by dev balanced accuracy.
 
+Evaluation only (--evaluate-only): no training. The saved classifier and its tau are loaded (the exact scikit-learn
+version it was saved with is required) and scored on the test rows of a split file, by default
+<OF_DATA>/splits/baseline/all_families.parquet: the same images the CNN baseline was scored on. Per-lineage and
+per-generator tables use analysis.metrics.evaluate_groups, whose balanced samples depend only on row ids, group and
+seed, so they pair the same images as the CNN's analysis tables. Permutation importance and the single-feature
+rules are recomputed with the same code on the rebuilt train/dev split (deterministic), without refitting the
+classifier. The model folder is only read; its file hashes are checked before and after.
+
+    cd Code && nice -n 10 ~/dl-venv/bin/python -m analysis.shortcut_baseline --evaluate-only
+    # -> <OF_DATA>/analysis/metadata/: metadata_metrics.csv, metadata_per_lineage.csv, metadata_per_generator.csv,
+    #    metadata_importance.csv, metadata_single_feature.csv, metadata_eval_source.json, and metadata_preds.parquet
+    #    (every scored row: row_id, set, label, p_fake, model, lineage, generator; analysis.figures checks these
+    #    row ids against the CNN baseline's preds.parquet before comparing the two). metadata_eval_source.json is
+    #    removed when an evaluation starts and written last, with the SHA-256 of every output it wrote; outputs
+    #    of an earlier evaluation that this one did not produce (nothing scored) are removed.
+
 Outputs: results/metadata_metrics.csv, results/metadata_importance.csv, results/metadata_single_feature.csv
 (real runs only) and <OF_DATA>/shortcut/metadata_hgb/{model.joblib, meta.json} (outside git).
 
@@ -47,6 +63,8 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
+import pyarrow.parquet as pq
 import sklearn
 import yaml
 from sklearn.ensemble import HistGradientBoostingClassifier
@@ -75,6 +93,8 @@ IMPORTANCE_ROWS = 100_000
 IMPORTANCE_REPEATS = 5
 RULE_CUTS = 256
 MODEL_DIR = paths.OF_DATA / "shortcut" / "metadata_hgb"
+DEFAULT_SPLIT = "baseline/all_families"      # the CNN baseline's split: E3.1 is scored on its test rows
+TEST_PREFIX = "test:"
 
 
 # Features (shared by training, evaluation and the app)
@@ -330,6 +350,167 @@ def single_feature_table(X_tr, y_tr, X_dev, y_dev, eval_sets: dict) -> pd.DataFr
     return table.drop(columns="_rule").sort_values("dev_balanced_acc", ascending=False, ignore_index=True)
 
 
+# Evaluation only: the saved classifier on the CNN baseline's test rows
+
+def load_model_checked(model_dir: Path | str = MODEL_DIR):
+    """load_model, refusing any scikit-learn version other than the one the classifier was saved with."""
+    model_dir = Path(model_dir)
+    for f in ("meta.json", "model.joblib"):
+        if not (model_dir / f).is_file():
+            raise FileNotFoundError(f"{model_dir / f} not found; train the classifier first (without --evaluate-only)")
+    saved = json.loads((model_dir / "meta.json").read_text()).get("sklearn")
+    if saved != sklearn.__version__:
+        raise RuntimeError(f"the classifier was saved with scikit-learn {saved}; this environment has "
+                           f"{sklearn.__version__}. Run where they match (the AWS remote).")
+    model, meta = load_model(model_dir)
+    meta["tau"] = M.check_tau(meta["tau"])
+    return model, meta
+
+
+def split_test_rows(split_path: Path | str) -> pd.DataFrame:
+    """row_id, pool and set name of every test row in a split file (role "test:<set>")."""
+    sp = pq.read_table(split_path, columns=["row_id", "pool", "role"]).to_pandas()
+    test = sp[sp["role"].str.startswith(TEST_PREFIX)].copy()
+    test["set"] = test["role"].str[len(TEST_PREFIX):]
+    return test[["row_id", "pool", "set"]]
+
+
+def load_test_rows(test: pd.DataFrame, root) -> pd.DataFrame:
+    """Header rows for the given test rows, read from each pool's index (only those row ids)."""
+    parts = []
+    for pool, g in test.groupby("pool"):
+        if not paths.index_dir(pool, root).is_dir():
+            continue
+        parts.append(load_index(pool, INDEX_COLUMNS, root=root, filter=ds.field("row_id").isin(g["row_id"].tolist())))
+    if not parts:
+        return pd.DataFrame(columns=INDEX_COLUMNS)
+    return pd.concat(parts, ignore_index=True).drop_duplicates("row_id")
+
+
+def score_test_set(name: str, df: pd.DataFrame, model, tau: float, n_boot: int, seed: int):
+    """Set-level row (class-balanced like training mode) and the scored rows; adds the detection rate at tau."""
+    X, y = build_features(df).to_numpy(), (df["label"] == "fake").astype(np.int8).to_numpy()
+    p = p_fake(model, X)
+    rule_set = None
+    if M.has_both_classes(y):
+        pos = balanced_rows(y, df["row_id"].to_numpy(), seed)
+        row = evaluate_set(name, y[pos], p[pos], tau, n_boot, seed)
+        rule_set = (X[pos], y[pos])
+        fakes = p[pos][y[pos] == 1]
+    else:
+        row = evaluate_set(name, y, p, tau, n_boot, seed)
+        fakes = p[y == 1]
+        if len(fakes):
+            row["status"] = "fake-only: detection rate at tau only"
+    row["tpr_at_tau"], row["tpr_at_tau_lo"], row["tpr_at_tau_hi"] = M.detection_rate(fakes, tau, n_boot, seed)
+    scored = pd.DataFrame({"row_id": df["row_id"].to_numpy(), "set": name, "label": y, "p_fake": p,
+                           "model": df["model"].to_numpy(), "lineage": df["lineage"].to_numpy()})
+    return row, scored, rule_set
+
+
+def evaluate_only(args) -> int:
+    model_dir = Path(args.model_dir)
+    model, meta = load_model_checked(model_dir)
+    before = {f: M.sha256(model_dir / f) for f in ("model.joblib", "meta.json")}
+    tau = meta["tau"]
+    root = Path(args.data_root or paths.OF_DATA)
+    split = Path(args.split) if args.split else root / "splits" / f"{DEFAULT_SPLIT}.parquet"
+    test = split_test_rows(split)
+    print(f"classifier {model_dir} (scikit-learn {meta['sklearn']}, tau {tau:.4f}); test rows from {split}")
+    out = Path(args.results_dir) if args.results_dir else root / "analysis" / "metadata"
+    if out.resolve() == model_dir.resolve():
+        raise ValueError("--results-dir must not be the model folder")
+    out.mkdir(parents=True, exist_ok=True)
+    # the source file marks a finished evaluation: remove the old one first, so an evaluation that fails part-way
+    # never leaves earlier outputs looking current (it is written last, with the hash of every output)
+    (out / "metadata_eval_source.json").unlink(missing_ok=True)
+
+    rows, scored, rule_sets, coverage = [], [], {}, []
+    found = load_test_rows(test, args.data_root)
+    for name in args.eval_pools:
+        want = test[test["set"] == name]
+        if want.empty:
+            rows.append(incomplete_row(name, "incomplete: set not in the split"))
+            coverage.append({"set": name, "split_rows": 0, "found": 0, "unreadable": 0})
+            continue
+        df = found[found["row_id"].isin(want["row_id"])]
+        ok = df["header_ok"].fillna(False).astype(bool)
+        coverage.append({"set": name, "split_rows": len(want), "found": len(df), "unreadable": int((~ok).sum())})
+        df = df[ok]
+        if df.empty:
+            rows.append(incomplete_row(name, "incomplete: no readable test rows in the index"))
+            continue
+        row, part, rule_set = score_test_set(name, df, model, tau, args.n_boot, args.seed)
+        if len(df) < len(want):
+            row["status"] += f" ({len(want) - len(df)} split rows missing or unreadable)"
+        rows.append(row)
+        scored.append(part)
+        if rule_set is not None:
+            rule_sets[name] = rule_set
+        print(f"{name}: {row['status']} (fake {row['n_fake']:,}, real {row['n_real']:,}) F1 {row['f1']:.4f} "
+              f"AUROC {row['auroc']:.4f} detection rate {row['tpr_at_tau']:.4f}")
+
+    per, preds = {}, None
+    if scored:
+        preds = pd.concat(scored, ignore_index=True)
+        names = M.canonical_names()
+        preds["generator"] = preds["model"].map(names).fillna(preds["model"])
+        per = {by: M.evaluate_groups(preds, tau, by=by, n_boot=args.n_boot, seed=args.seed)
+               for by in ("lineage", "generator")}
+
+    # importance and rules: same code as training, on the rebuilt train/dev split; the classifier is not refit
+    df, counts = load_pool(args.train_pool, args.data_root)
+    if df is None:
+        raise FileNotFoundError(f"training pool {args.train_pool!r} not found under {root}")
+    X, y, row_id, dev = build_features(df).to_numpy(), df["y"].to_numpy(), df["row_id"].to_numpy(), dev_mask(df)
+    del df
+    X_tr, y_tr, X_dev, y_dev, id_dev = X[~dev], y[~dev], X[dev], y[dev], row_id[dev]
+    del X, row_id
+    rebuilt = {"n_train": int(len(y_tr)), "n_dev": int(len(y_dev))}
+    differs = {k: (meta.get(k), v) for k, v in rebuilt.items() if meta.get(k) != v}
+    if differs:
+        print(f"WARNING: rebuilt train/dev sizes differ from training (saved, now): {differs}")
+    p_dev = p_fake(model, X_dev)
+    pos = balanced_rows(y_dev, id_dev, args.seed)
+    dev_row = evaluate_set("dev", y_dev[pos], p_dev[pos], tau, args.n_boot, args.seed)
+    dev_row["tpr_at_tau"], dev_row["tpr_at_tau_lo"], dev_row["tpr_at_tau_hi"] = \
+        M.detection_rate(p_dev[pos][y_dev[pos] == 1], tau, args.n_boot, args.seed)
+    importance = permutation_table(model, X_dev, y_dev, id_dev, args.seed)
+    rules = single_feature_table(X_tr, y_tr, X_dev, y_dev, {"dev": (X_dev[pos], y_dev[pos]), **rule_sets})
+
+    pd.DataFrame([dev_row, *rows]).to_csv(out / "metadata_metrics.csv", index=False)
+    for by in ("lineage", "generator"):
+        if by in per:
+            per[by].to_csv(out / f"metadata_per_{by}.csv", index=False)
+        else:                                       # nothing scored: never leave an earlier evaluation's table
+            (out / f"metadata_per_{by}.csv").unlink(missing_ok=True)
+    if preds is not None:  # the scored rows, so the row ids can be checked against a CNN run's preds.parquet
+        preds.to_parquet(out / "metadata_preds.parquet", index=False)
+    else:
+        (out / "metadata_preds.parquet").unlink(missing_ok=True)
+    importance.to_csv(out / "metadata_importance.csv", index=False)
+    rules.to_csv(out / "metadata_single_feature.csv", index=False)
+    after = {f: M.sha256(model_dir / f) for f in ("model.joblib", "meta.json")}
+    if after != before:
+        raise RuntimeError("the classifier files changed during evaluation")
+    written = ["metadata_metrics.csv", *[f"metadata_per_{by}.csv" for by in per], "metadata_importance.csv",
+               "metadata_single_feature.csv"] + (["metadata_preds.parquet"] if preds is not None else [])
+    source = {"mode": "evaluate-only", "model_dir": str(model_dir), "model_files_sha256": before,
+              "trained_with": {k: meta.get(k) for k in ("sklearn", "n_train", "n_dev", "n_iter", "git_commit",
+                                                       "finished_utc")},
+              "tau": tau, "split": str(split), "split_sha256": M.sha256(split), "taxonomy_sha256": M.sha256(paths.TAXONOMY_CSV),
+              "test_rows": coverage, "rebuilt_train_dev": rebuilt, "rebuilt_differs": bool(differs),
+              "n_boot": args.n_boot, "seed": args.seed, "sklearn": sklearn.__version__, "git_commit": git_commit(),
+              "n_scored_rows": 0 if preds is None else int(len(preds)),
+              "outputs_sha256": {f: M.sha256(out / f) for f in written},
+              "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    (out / "metadata_eval_source.json").write_text(json.dumps(source, indent=2, default=str))
+    best = rules.loc[rules["best"]].iloc[0]
+    print(f"best single-feature rule: {best['rule']} (dev balanced accuracy {best['dev_balanced_acc']:.4f})")
+    print(f"wrote {out}/metadata_*.csv; classifier unchanged")
+    return 0
+
+
 # Command line
 
 def git_commit() -> str | None:
@@ -345,11 +526,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data-root", default=None, help="root holding index/<pool>/ (default OF_DATA)")
     ap.add_argument("--train-pool", default=TRAIN_POOL)
     ap.add_argument("--eval-pools", nargs="*", default=EVAL_POOLS)
-    ap.add_argument("--results-dir", default=str(paths.RESULTS_DIR))
+    ap.add_argument("--results-dir", default=None,
+                    help="default: results/ when training, <OF_DATA>/analysis/metadata with --evaluate-only")
     ap.add_argument("--model-dir", default=str(MODEL_DIR))
     ap.add_argument("--n-boot", type=int, default=M.N_BOOT)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--evaluate-only", action="store_true",
+                    help="score the saved classifier on the test rows of --split; never trains or saves a model")
+    ap.add_argument("--split", default=None, help=f"with --evaluate-only (default <OF_DATA>/splits/{DEFAULT_SPLIT}.parquet)")
     args = ap.parse_args(argv)
+    if args.evaluate_only:
+        return evaluate_only(args)
+    if args.results_dir is None:
+        args.results_dir = str(paths.RESULTS_DIR)
     require_dev_early_stopping()  # fail before loading 2.3M rows
 
     df, counts = load_pool(args.train_pool, args.data_root)

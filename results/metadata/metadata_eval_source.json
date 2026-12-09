@@ -1,0 +1,71 @@
+{
+  "mode": "evaluate-only",
+  "model_dir": "/home/ubuntu/of_data/shortcut/metadata_hgb",
+  "model_files_sha256": {
+    "model.joblib": "6e35b4ced5d19ccc3b6f6db2d11c70278c355ab321fa4bcb821d1a07cb9d70c7",
+    "meta.json": "4a011b0420c45dfb5ef147ce0917bd1d08e478ac82f2931ed92f0162524a1413"
+  },
+  "trained_with": {
+    "sklearn": "1.9.0",
+    "n_train": 2176701,
+    "n_dev": 113896,
+    "n_iter": 112,
+    "git_commit": null,
+    "finished_utc": "2026-12-05T03:08:11+00:00"
+  },
+  "tau": 0.6889520769964432,
+  "split": "/home/ubuntu/of_data/splits/baseline/all_families.parquet",
+  "split_sha256": "a413901b9b4cb68bf5409f741b66680e4c825eefd105bb6240a16d5d4c6f3699",
+  "taxonomy_sha256": "e9360528874b42ebb2e890c50b5b8f7424d440f1b1710603c814bbf63e4306db",
+  "test_rows": [
+    {
+      "set": "core_validation",
+      "split_rows": 26060,
+      "found": 26060,
+      "unreadable": 0
+    },
+    {
+      "set": "core_test",
+      "split_rows": 16111,
+      "found": 16111,
+      "unreadable": 0
+    },
+    {
+      "set": "reddit_test",
+      "split_rows": 14611,
+      "found": 14611,
+      "unreadable": 0
+    },
+    {
+      "set": "supplement_t2i",
+      "split_rows": 4000,
+      "found": 4000,
+      "unreadable": 0
+    },
+    {
+      "set": "supplement_edit",
+      "split_rows": 6395,
+      "found": 6395,
+      "unreadable": 0
+    }
+  ],
+  "rebuilt_train_dev": {
+    "n_train": 2176701,
+    "n_dev": 113896
+  },
+  "rebuilt_differs": false,
+  "n_boot": 1000,
+  "seed": 0,
+  "sklearn": "1.9.0",
+  "git_commit": null,
+  "n_scored_rows": 67177,
+  "outputs_sha256": {
+    "metadata_metrics.csv": "25cb890b135d6ad7369a08da2a54f06a816668bc077579528688a02493f11659",
+    "metadata_per_lineage.csv": "38949a2271d66303a817ca0fad8c075e2083390abbbb69e92c56a2520e43afe2",
+    "metadata_per_generator.csv": "fb84cf99e20158dbd795a365c116390e96852045e2e999296b4a9b4a663cd6c8",
+    "metadata_importance.csv": "ff3f46bf2420439c7094a0bfc479665ee30ba11141c991ebd31fb3b1420fc9e1",
+    "metadata_single_feature.csv": "3cbea5a1a4493230b8db92ba203283d44dd77d4c123be9f2e28cd23b33f64827",
+    "metadata_preds.parquet": "e8b27d8d74e19f8d380874fad10113c93f328ad3e83e4358cffaaa6a0058b437"
+  },
+  "finished_utc": "2026-12-08T05:27:03+00:00"
+}
