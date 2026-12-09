@@ -7,11 +7,12 @@ Sources (no metric is recomputed here):
   results/summary/*.csv, results/per_run/*/per_lineage.csv
       Analysis role (Code/analysis/metrics.py, transfer_matrix.py). Three charts of Code/analysis/figures.py are
       re-plotted from these committed tables, with that module's palette, because its own entry point needs the
-      run directories on the course instance: e1_transfer_auroc, e2_loo_held_out and e4_jpeg_robustness. The
-      changes are layout only: "family" for "lineage" in the axis titles, no seed list under each bar, larger
-      text, and the JPEG panels in two rows.
-  muhannad-...final-project.docx  Modeling role: the two-head diagram and the format-flip chart (its one-line
-                                  protocol key at the bottom is cropped; the captions give it).
+      run directories on the course instance: e1_transfer, e2_loo_held_out and e4_jpeg_robustness. They show F1
+      at the run's dev threshold, the report's main metric, where that module plots AUROC (pass "auroc" to the
+      functions below for its version). Other changes are layout only: "family" for "lineage" in the axis titles,
+      no seed list under each bar, larger text, and the JPEG panels in two rows. format_flip_f1 re-plots, in F1,
+      the format-flip chart of the Modeling role's report.
+  muhannad-...final-project.docx  Modeling role: the two-head diagram.
   fahad-...final-project.docx     Analysis & App role: screenshot of the app's Detect page (the footnote and
                                   checkbox under the attribution table are cropped).
   alexander-...figures/shortcut_cues.svg  Data role (alexander-silberman-individual-project/Code/report_figures.py).
@@ -48,6 +49,7 @@ plt.rcParams.update({"font.family": "sans-serif", "font.size": 10, "axes.titlesi
                      "legend.frameon": False, "savefig.dpi": 220, "savefig.bbox": "tight"})
 
 FAMILIES = ["sd12", "sdxl", "sd35", "flux1", "flux2", "proprietary", "video"]
+LABEL = {"f1": "F1", "auroc": "AUROC"}
 TEST_ONLY = ["other_dit"]
 JPEG = [("orig", ""), ("95", "@jpeg95"), ("85", "@jpeg85"), ("75", "@jpeg75"), ("60", "@jpeg60"), ("50", "@jpeg50")]
 PRIMARY = {"backbone": "resnet50", "protocol": "C+FE", "head": "two_heads"}
@@ -57,8 +59,6 @@ SET = "core_validation"
 FROM_DOCX = [
     ("muhannad-alhamoudi-individual-project/Individual-Final-Project-Report/muhannad-alhamoudi-final-project.docx",
      "word/media/image1.png", "two_head_detector.png", 0, 200, False),
-    ("muhannad-alhamoudi-individual-project/Individual-Final-Project-Report/muhannad-alhamoudi-final-project.docx",
-     "word/media/image4.png", "format_flip.png", 1, 200, False),
     ("fahad-aloqayli-individual-project/Individual-Final-Project-Report/fahad-aloqayli-final-project.docx",
      "word/media/image1.png", "app_detect.png", 2, 110, True),
 ]
@@ -103,17 +103,19 @@ def crop_footer(im: Image.Image, n_footer: int, ink: int, dark: bool) -> Image.I
 
 # ---- re-plotted charts -------------------------------------------------------------------------------------------
 
-def fig_transfer(dst: Path) -> None:
-    """Transfer matrix: single-family runs (rows) and the baseline, per-family AUROC on core_validation."""
+def fig_transfer(dst: Path, metric: str = "f1") -> None:
+    """Transfer matrix: single-family runs (rows) and the baseline, per-family F1 (or AUROC) on core_validation."""
     part = rows(RESULTS / "summary" / "transfer_matrix.csv", set=SET, **PRIMARY)
-    val = {(r["train_family"], r["test_lineage"]): float(r["auroc_mean"]) for r in part if r["auroc_mean"]}
+    col = f"{metric}_mean"
+    val = {(r["train_family"], r["test_lineage"]): float(r[col]) for r in part if r[col]}
+    lo = 0.0 if metric == "f1" else 0.5     # F1 reaches 0.07 off the diagonal; AUROC 0.5 is guessing
     train = ["all_families", *FAMILIES]
     test = [*FAMILIES, *TEST_ONLY]
     mat = np.array([[val.get((t, c), np.nan) for c in test] for t in train])
     fig, ax = plt.subplots(figsize=(6.4, 4.6))
-    im = ax.imshow(mat, cmap=SEQ, vmin=0.5, vmax=1.0, aspect="auto")
+    im = ax.imshow(mat, cmap=SEQ, vmin=lo, vmax=1.0, aspect="auto")
     for (i, j), v in np.ndenumerate(mat):
-        rgba = SEQ((v - 0.5) / 0.5)
+        rgba = SEQ((v - lo) / (1.0 - lo))
         light = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2] > 0.55
         ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9, color=INK if light else "white")
         if train[i] == test[j]:
@@ -126,17 +128,17 @@ def fig_transfer(dst: Path) -> None:
         s.set_visible(False)
     ax.set_xlabel("test family")
     ax.set_ylabel("training family")
-    fig.colorbar(im, ax=ax, shrink=0.85, label="AUROC")
+    fig.colorbar(im, ax=ax, shrink=0.85, label=LABEL[metric])
     fig.savefig(dst)
     plt.close(fig)
 
 
-def fig_loo(dst: Path) -> None:
-    """Leave one family out: the held-out family's AUROC with it in training and left out (mean over seeds)."""
+def fig_loo(dst: Path, metric: str = "f1") -> None:
+    """Leave one family out: the held-out family's F1 (or AUROC) with it in training and left out (mean over seeds)."""
     part = {r["held_out"]: r for r in rows(RESULTS / "summary" / "loo_held_out.csv", set=SET, **PRIMARY)}
-    base = [float(part[f]["base_auroc"]) for f in FAMILIES]
-    left = [float(part[f]["auroc"]) for f in FAMILIES]
-    sd = [float(part[f]["gap_auroc_sd"] or 0) for f in FAMILIES]
+    base = [float(part[f][f"base_{metric}"]) for f in FAMILIES]
+    left = [float(part[f][metric]) for f in FAMILIES]
+    sd = [float(part[f][f"gap_{metric}_sd"] or 0) for f in FAMILIES]
     x = np.arange(len(FAMILIES))
     w = 0.38
     fig, ax = plt.subplots(figsize=(6.6, 3.1))
@@ -152,16 +154,16 @@ def fig_loo(dst: Path) -> None:
             t.set_fontweight("bold")
     ax.set_ylim(0, 1.12)
     ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    ax.set_ylabel("AUROC on the held-out family")
+    ax.set_ylabel(f"{LABEL[metric]} on the held-out family")
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, borderaxespad=0.2, handlelength=1.2)
     fig.savefig(dst)
     plt.close(fig)
 
 
-def fig_jpeg(dst: Path) -> None:
-    """JPEG robustness, seed 0: per-family AUROC on core_validation at each JPEG quality, two rows of panels."""
+def fig_jpeg(dst: Path, metric: str = "f1") -> None:
+    """JPEG robustness, seed 0: per-family F1 (or AUROC) on core_validation at each JPEG quality, two rows of panels."""
     def curve(run: str, fam: str) -> list[float]:
-        got = {r["set"]: float(r["auroc"])
+        got = {r["set"]: float(r[metric])
                for r in rows(RESULTS / "per_run" / run / "per_lineage.csv", group_by="lineage", group=fam)
                if r["set"].startswith(SET)}
         return [got[SET + suffix] for _, suffix in JPEG]
@@ -169,7 +171,7 @@ def fig_jpeg(dst: Path) -> None:
     curves = {f: (curve("baseline_all_families_resnet50_s0", f),
                   curve(f"leave_one_out_without_{f}_resnet50_s0", f)) for f in FAMILIES}
     low = min(min(a + b) for a, b in curves.values())
-    ymin = min(0.7, np.floor(low * 20) / 20)
+    ymin = min(0.7, np.floor((low - 0.02) * 20) / 20)     # leave room under the lowest point
     xs = [q for q, _ in JPEG]
     fig, axes = plt.subplots(2, 4, figsize=(7.2, 4.4), sharey=True)
     for ax, f in zip(axes.flat, FAMILIES):
@@ -179,7 +181,7 @@ def fig_jpeg(dst: Path) -> None:
         ax.set_ylim(ymin, 1.0)
         ax.tick_params(axis="x", labelsize=8.5)
     for ax in axes[:, 0]:
-        ax.set_ylabel("AUROC")
+        ax.set_ylabel(LABEL[metric])
     for ax in axes[1, :3]:
         ax.set_xlabel("JPEG quality")
     key = axes[1, 3]
@@ -191,11 +193,44 @@ def fig_jpeg(dst: Path) -> None:
     plt.close(fig)
 
 
+def fig_flip(dst: Path, metric: str = "f1") -> None:
+    """Format flip, baseline seed 0: mean per-family F1 (or AUROC) of the three pixel protocols on the clean test
+    sets and with only the fakes JPEG-compressed at quality 75."""
+    runs = [("C", "baseline_all_families_resnet50_s0"), ("R", "baseline_all_families_resnet50_s0_viewR"),
+            ("N", "baseline_all_families_resnet50_s0_viewN")]
+    sets = ["core_test", "reddit_test"]
+
+    def mean(run: str, name: str) -> float:
+        got = [float(r[metric]) for r in rows(RESULTS / "per_run" / run / "per_lineage.csv",
+                                               group_by="lineage", set=name)]
+        return float(np.mean(got))
+
+    x = np.arange(len(runs))
+    w = 0.38
+    fig, axes = plt.subplots(1, len(sets), figsize=(6.6, 3.1), sharey=True)
+    for ax, s in zip(axes, sets):
+        clean = [mean(r, s) for _, r in runs]
+        flip = [mean(r, s + "@fakejpeg75") for _, r in runs]
+        ax.bar(x - w / 2 - 0.01, clean, w, color=SERIES[0], label="clean")
+        ax.bar(x + w / 2 + 0.01, flip, w, color=SERIES[1], label="fakes JPEG-compressed (quality 75)")
+        for i in range(len(runs)):
+            ax.text(x[i], max(clean[i], flip[i]) + 0.03, f"{flip[i] - clean[i]:+.2f}", ha="center", fontsize=9.5,
+                    color=INK, weight="bold" if runs[i][0] == "N" else "normal")
+        ax.set_xticks(x, [k for k, _ in runs])
+        ax.set_title(s)
+        ax.set_ylim(0, 1.12)
+        ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    axes[0].set_ylabel(f"mean per-family {LABEL[metric]}")
+    axes[0].legend(loc="lower left", bbox_to_anchor=(0, 1.08), ncol=2, borderaxespad=0.2, handlelength=1.2)
+    fig.savefig(dst)
+    plt.close(fig)
+
+
 def main() -> int:
     OUT.mkdir(exist_ok=True)
-    for name, fn in [("e1_transfer_auroc", fig_transfer), ("e2_loo_held_out", fig_loo),
-                     ("e4_jpeg_robustness", fig_jpeg)]:
-        fn(OUT / f"{name}.png")
+    for name, fn in [("e1_transfer_f1", fig_transfer), ("e2_loo_held_out_f1", fig_loo),
+                     ("e4_jpeg_robustness_f1", fig_jpeg), ("format_flip_f1", fig_flip)]:
+        fn(OUT / f"{name}.png", "f1")
         print(f"{name}.png: re-plotted from results/")
     for docx, member, name, n_footer, ink, dark in FROM_DOCX:
         with zipfile.ZipFile(REPO / docx) as z:
