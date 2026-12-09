@@ -30,6 +30,7 @@ Result keys:
 from __future__ import annotations
 
 import argparse
+import io
 from pathlib import Path
 
 import numpy as np
@@ -59,7 +60,14 @@ class Detector:
 
     def prepare(self, image: Image.Image) -> np.ndarray:
         """PIL image -> the uint8 256 x 256 x 3 view the run was trained on (raises ValueError if too small)."""
-        return VIEW_BUILDERS[self.view](image.convert("RGB"))
+        if image.mode != "RGB":                 # decode like the ETL: 16-bit is scaled down, alpha is dropped
+            buf = io.BytesIO()
+            try:
+                image.save(buf, format="PNG")   # lossless, so load_rgb sees the same pixels
+                image = views.load_rgb(buf.getvalue())
+            except (OSError, ValueError, KeyError):
+                image = image.convert("RGB")    # modes PNG can't store, e.g. CMYK
+        return VIEW_BUILDERS[self.view](image)
 
     def predict(self, image: Image.Image) -> dict:
         """Score one PIL image."""
