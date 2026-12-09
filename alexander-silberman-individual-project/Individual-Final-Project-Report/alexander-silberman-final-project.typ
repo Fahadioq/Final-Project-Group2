@@ -224,8 +224,8 @@ experiment, and stream more of the editing supplement.
 = Code from the internet
 
 The course formula is $(c - m) / (c + a) times 100$ ($c$ lines copied from the internet, $m$ of them
-modified, $a$ added). My code is 2,092 lines in 11 files (`etl/`, `tests/test_etl.py`, `scripts/`,
-`report_figures.py`). The only outside code used is the JPEG table and IJG scaling rule in
+modified, $a$ added). My code is 2,229 lines in 17 files, copied into this project's `Code/` folder
+(`etl/`, `common/`, `tests/test_etl.py`, `scripts/`, `report_figures.py`). The only outside code used is the JPEG table and IJG scaling rule in
 `etl/header_feats.py` (about 6 lines). Claude Opus 5.5 was utilized heavily in the development of the code, however. 
 
 According to Prof. Jafari on 2026-12-07, he will calculate this number himself.
